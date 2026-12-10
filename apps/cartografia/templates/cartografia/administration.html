@@ -1,0 +1,573 @@
+{% extends 'cerebro/base.html' %}
+{% load humanize %}
+{% load l10n %}
+
+{% block title %}Paquetes PUSINEX{% endblock %}
+
+{% block content %}
+<section class="space-y-8">
+
+  <header class="rounded-3xl border border-base-300 bg-base-100 p-8 shadow-lg select-none">
+    <div class="flex flex-col gap-6 lg:flex-row lg:items-center lg:justify-between">
+      <div class="flex items-center gap-4">
+        <div class="grid h-16 w-16 shrink-0 place-items-center rounded-2xl bg-primary/10 text-primary">
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor" class="size-6">
+            <path fill-rule="evenodd" d="M8.161 2.58a1.875 1.875 0 0 1 1.678 0l4.993 2.498c.106.052.23.052.336 0l3.869-1.935A1.875 1.875 0 0 1 21.75 4.82v12.485c0 .71-.401 1.36-1.037 1.677l-4.875 2.437a1.875 1.875 0 0 1-1.676 0l-4.994-2.497a.375.375 0 0 0-.336 0l-3.868 1.935A1.875 1.875 0 0 1 2.25 19.18V6.695c0-.71.401-1.36 1.036-1.677l4.875-2.437ZM9 6a.75.75 0 0 1 .75.75V15a.75.75 0 0 1-1.5 0V6.75A.75.75 0 0 1 9 6Zm6.75 3a.75.75 0 0 0-1.5 0v8.25a.75.75 0 0 0 1.5 0V9Z" clip-rule="evenodd" />
+          </svg>
+        </div>
+        <div>
+          <h1 class="text-3xl font-extrabold tracking-tight text-base-content">Paquetes PUSINEX</h1>
+          <p class="mt-1 text-sm font-medium text-base-content/70">
+            Descarga pública de los planos vigentes de la entidad y de cada distrito.
+          </p>
+        </div>
+      </div>
+
+<div class="flex flex-wrap gap-3 self-start lg:self-auto">
+
+  <a
+    href="{% url 'cartografia:vnm2026' %}"
+    class="btn font-bold"
+    style="
+      background-color: var(--ine-gris-oxford);
+      color: var(--ine-blanco);
+      border-color: var(--ine-gris-oxford);
+    "
+  >
+    VNM 2026
+  </a>
+
+  <a
+    href="{% url 'cartografia:index' %}"
+    class="btn btn-outline font-bold"
+  >
+    Volver a cartografía
+  </a>
+
+</div>
+    </div>
+  </header>
+
+  <div>
+    <div class="mb-5 flex flex-col gap-1">
+      <h2 class="text-2xl font-bold text-base-content">Descargas disponibles</h2>
+      <p class="text-sm text-base-content/65">
+        Cada archivo contiene la revisión más reciente disponible. Las estadísticas consideran secciones activas urbanas y mixtas.
+      </p>
+    </div>
+
+    <div class="grid grid-cols-1 gap-6 md:grid-cols-2 xl:grid-cols-4">
+      <article class="card border border-primary/25 bg-base-100 shadow-md transition-shadow hover:shadow-lg">
+        <div class="card-body">
+          <div class="flex items-start justify-between gap-3">
+            <div>
+              <p class="text-xs font-bold uppercase tracking-wider text-primary/70">Entidad 29</p>
+              <h3 class="card-title mt-1 text-primary">Paquete estatal</h3>
+            </div>
+            {% if state_package.exists %}
+  <span
+    class="badge border-0"
+    style="
+      background-color: var(--ine-gris-oxford);
+      color: var(--ine-blanco);
+    "
+  >
+    Disponible
+  </span>
+{% else %}
+  <span class="badge badge-ghost">
+    Pendiente
+  </span>
+{% endif %}
+          </div>
+
+          <p class="mt-2 text-sm text-base-content/70">
+            Integra los PUSINEX vigentes de todos los distritos de Tlaxcala.
+          </p>
+
+          <dl class="mt-4 space-y-2 text-sm">
+            <div class="flex justify-between gap-4 border-t border-base-200 pt-2">
+              <dt class="text-base-content/55">Actualización</dt>
+              <dd class="text-right font-medium">
+                {% if state_package.modified %}
+                  {{ state_package.modified|date:"d/m/Y H:i" }}
+                {% else %}
+                  Sin generar
+                {% endif %}
+              </dd>
+            </div>
+            <div class="flex justify-between gap-4 border-t border-base-200 pt-2">
+              <dt class="text-base-content/55">Tamaño</dt>
+              <dd class="font-medium">
+                {% if state_package.size %}
+                  {{ state_package.size|filesizeformat }}
+                {% else %}
+                  —
+                {% endif %}
+              </dd>
+            </div>
+          </dl>
+
+          <div class="mt-5 border-t border-base-200 pt-4">
+            <div class="grid grid-cols-3 gap-2 text-center">
+              <div class="rounded-box bg-base-200/60 px-2 py-3">
+                <div class="text-xl font-extrabold text-base-content">
+                  {{ state_statistics.eligible|intcomma }}
+                </div>
+                <div class="mt-1 text-[0.68rem] font-bold uppercase leading-tight tracking-wide text-base-content/55">
+                  Elegibles
+                </div>
+              </div>
+              <div class="rounded-box bg-success/10 px-2 py-3">
+                <div class="text-xl font-extrabold text-success">
+                  {{ state_statistics.with_pusinex|intcomma }}
+                </div>
+                <div class="mt-1 text-[0.68rem] font-bold uppercase leading-tight tracking-wide text-base-content/55">
+                  Con PUSINEX
+                </div>
+              </div>
+              <div class="rounded-box bg-warning/10 px-2 py-3">
+                <div class="text-xl font-extrabold {% if state_statistics.missing %}text-warning{% else %}text-success{% endif %}">
+                  {{ state_statistics.missing|intcomma }}
+                </div>
+                <div class="mt-1 text-[0.68rem] font-bold uppercase leading-tight tracking-wide text-base-content/55">
+                  Faltantes
+                </div>
+              </div>
+            </div>
+
+            <div class="mt-4">
+              <div class="mb-1 flex items-center justify-between gap-3 text-xs">
+                <span class="font-semibold text-base-content/60">Cobertura</span>
+                <span class="font-bold {% if state_statistics.coverage == 100 %}text-success{% else %}text-primary{% endif %}">
+                  {{ state_statistics.coverage|floatformat:1 }} %
+                </span>
+              </div>
+              <progress
+                class="progress progress-primary w-full"
+                value="{{ state_statistics.coverage|unlocalize }}"
+                max="100"
+                aria-label="Cobertura estatal PUSINEX"
+              ></progress>
+            </div>
+
+            {% if state_statistics.missing %}
+              <div class="mt-3 rounded-box bg-base-200/45 p-3 text-xs text-base-content/65">
+                <div class="flex justify-between gap-3">
+                  <span>Sin registro</span>
+                  <strong>{{ state_statistics.without_record|intcomma }}</strong>
+                </div>
+                <div class="mt-1 flex justify-between gap-3">
+                  <span>Registro sin archivo</span>
+                  <strong>{{ state_statistics.without_file|intcomma }}</strong>
+                </div>
+                <div class="mt-1 flex justify-between gap-3">
+                  <span>Archivo no encontrado</span>
+                  <strong>{{ state_statistics.file_not_found|intcomma }}</strong>
+                </div>
+              </div>
+              <button
+                type="button"
+                class="btn btn-ghost btn-sm mt-3 w-full"
+                onclick="document.getElementById('modal_missing_state').showModal()"
+              >
+                Ver secciones faltantes
+              </button>
+            {% endif %}
+          </div>
+
+          <div class="card-actions mt-5">
+            {% if state_package.exists %}
+              <a href="{{ state_package.download_url }}" class="btn btn-primary w-full gap-2">
+                <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor" class="size-5">
+                  <path stroke-linecap="round" stroke-linejoin="round" d="M3 16.5v2.25A2.25 2.25 0 0 0 5.25 21h13.5A2.25 2.25 0 0 0 21 18.75V16.5m-4.5-6L12 15m0 0-4.5-4.5M12 15V3" />
+                </svg>
+                Descargar ZIP
+              </a>
+            {% else %}
+              <button type="button" class="btn w-full" disabled>Paquete pendiente</button>
+            {% endif %}
+          </div>
+        </div>
+
+        {% if state_statistics.missing %}
+          <dialog id="modal_missing_state" class="modal modal-bottom sm:modal-middle">
+            <div class="modal-box w-[95vw] max-w-6xl">
+              <div class="flex items-start justify-between gap-4">
+                <div>
+                  <h3 class="text-xl font-bold text-primary">Secciones faltantes del paquete estatal</h3>
+                  <p class="mt-1 text-sm text-base-content/65">
+                    Nominativo de secciones elegibles que todavía carecen de un archivo PUSINEX disponible.
+                  </p>
+                </div>
+                <form method="dialog">
+                  <button class="btn btn-sm btn-circle btn-ghost" aria-label="Cerrar">✕</button>
+                </form>
+              </div>
+
+              <div class="mt-5 max-h-[68vh] space-y-6 overflow-y-auto pr-1">
+                {% for group in state_statistics.missing_groups %}
+                  <section>
+                    <div class="mb-2 flex items-center justify-between gap-3">
+                      <h4 class="font-bold text-base-content">{{ group.label }}</h4>
+                      <span class="badge badge-outline">{{ group.sections|length|intcomma }}</span>
+                    </div>
+
+                    {% if group.sections %}
+                      <div class="overflow-x-auto rounded-box border border-base-200">
+                        <table class="table table-sm">
+                          <thead class="bg-base-200/60">
+                            <tr>
+                              <th>Distrito</th>
+                              <th>Municipio</th>
+                              <th>Sección</th>
+                              <th>Última revisión</th>
+                              <th>Archivo registrado</th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {% for missing_section in group.sections %}
+                              <tr>
+                                <td class="font-mono">{{ missing_section.district|stringformat:"02d" }}</td>
+                                <td>
+                                  <span class="font-mono">{{ missing_section.municipality|stringformat:"03d" }}</span>
+                                  {{ missing_section.municipality_name }}
+                                </td>
+                                <td>
+                                  <a
+                                    href="{% url 'cartografia:seccion' pk=missing_section.section_pk %}"
+                                    class="link link-primary font-mono font-semibold"
+                                  >
+                                    {{ missing_section.section|stringformat:"04d" }}
+                                  </a>
+                                </td>
+                                <td>
+                                  {% if missing_section.revision_date %}
+                                    {{ missing_section.revision_date|date:"d/m/Y" }}
+                                  {% else %}
+                                    —
+                                  {% endif %}
+                                </td>
+                                <td class="max-w-xs break-all font-mono text-xs">
+                                  {{ missing_section.filename|default:"—" }}
+                                </td>
+                              </tr>
+                            {% endfor %}
+                          </tbody>
+                        </table>
+                      </div>
+                    {% else %}
+                      <p class="rounded-box bg-base-200/40 p-3 text-sm text-base-content/60">
+                        Sin secciones en esta condición.
+                      </p>
+                    {% endif %}
+                  </section>
+                {% endfor %}
+              </div>
+
+              <div class="modal-action">
+                <form method="dialog">
+                  <button class="btn">Cerrar</button>
+                </form>
+              </div>
+            </div>
+            <form method="dialog" class="modal-backdrop">
+              <button>Cerrar</button>
+            </form>
+          </dialog>
+        {% endif %}
+      </article>
+
+      {% for item in district_packages %}
+        <article class="card border border-base-200 bg-base-100 shadow-md transition-shadow hover:shadow-lg">
+          <div class="card-body">
+            <div class="flex items-start justify-between gap-3">
+              <div>
+                <p class="text-xs font-bold uppercase tracking-wider text-secondary/70">Distrito federal</p>
+                <h3 class="card-title mt-1 text-secondary">
+                  Distrito {{ item.district.distrito|stringformat:"02d" }}
+                </h3>
+              </div>
+{% if item.package.exists %}
+  <span
+    class="badge border-0"
+    style="
+      background-color: var(--ine-gris-oxford);
+      color: var(--ine-blanco);
+    "
+  >
+    Disponible
+  </span>
+{% else %}
+  <span class="badge badge-ghost">
+    Pendiente
+  </span>
+{% endif %}
+            </div>
+
+            <p class="mt-2 min-h-10 text-sm text-base-content/70">
+              {{ item.district.cabecera }}
+            </p>
+
+            <dl class="mt-4 space-y-2 text-sm">
+              <div class="flex justify-between gap-4 border-t border-base-200 pt-2">
+                <dt class="text-base-content/55">Actualización</dt>
+                <dd class="text-right font-medium">
+                  {% if item.package.modified %}
+                    {{ item.package.modified|date:"d/m/Y H:i" }}
+                  {% else %}
+                    Sin generar
+                  {% endif %}
+                </dd>
+              </div>
+              <div class="flex justify-between gap-4 border-t border-base-200 pt-2">
+                <dt class="text-base-content/55">Tamaño</dt>
+                <dd class="font-medium">
+                  {% if item.package.size %}
+                    {{ item.package.size|filesizeformat }}
+                  {% else %}
+                    —
+                  {% endif %}
+                </dd>
+              </div>
+            </dl>
+
+            <div class="mt-5 border-t border-base-200 pt-4">
+              <div class="grid grid-cols-3 gap-2 text-center">
+                <div class="rounded-box bg-base-200/60 px-2 py-3">
+                  <div class="text-xl font-extrabold text-base-content">
+                    {{ item.statistics.eligible|intcomma }}
+                  </div>
+                  <div class="mt-1 text-[0.68rem] font-bold uppercase leading-tight tracking-wide text-base-content/55">
+                    Elegibles
+                  </div>
+                </div>
+                <div class="rounded-box bg-success/10 px-2 py-3">
+                  <div class="text-xl font-extrabold text-success">
+                    {{ item.statistics.with_pusinex|intcomma }}
+                  </div>
+                  <div class="mt-1 text-[0.68rem] font-bold uppercase leading-tight tracking-wide text-base-content/55">
+                    Con PUSINEX
+                  </div>
+                </div>
+                <div class="rounded-box bg-warning/10 px-2 py-3">
+                  <div class="text-xl font-extrabold {% if item.statistics.missing %}text-warning{% else %}text-success{% endif %}">
+                    {{ item.statistics.missing|intcomma }}
+                  </div>
+                  <div class="mt-1 text-[0.68rem] font-bold uppercase leading-tight tracking-wide text-base-content/55">
+                    Faltantes
+                  </div>
+                </div>
+              </div>
+
+              <div class="mt-4">
+                <div class="mb-1 flex items-center justify-between gap-3 text-xs">
+                  <span class="font-semibold text-base-content/60">Cobertura</span>
+                  <span class="font-bold {% if item.statistics.coverage == 100 %}text-success{% else %}text-secondary{% endif %}">
+                    {{ item.statistics.coverage|floatformat:1 }} %
+                  </span>
+                </div>
+                <progress
+                  class="progress progress-secondary w-full"
+                  value="{{ item.statistics.coverage|unlocalize }}"
+                  max="100"
+                  aria-label="Cobertura PUSINEX del distrito {{ item.district.distrito|stringformat:'02d' }}"
+                ></progress>
+              </div>
+
+              {% if item.statistics.missing %}
+                <div class="mt-3 rounded-box bg-base-200/45 p-3 text-xs text-base-content/65">
+                  <div class="flex justify-between gap-3">
+                    <span>Sin registro</span>
+                    <strong>{{ item.statistics.without_record|intcomma }}</strong>
+                  </div>
+                  <div class="mt-1 flex justify-between gap-3">
+                    <span>Registro sin archivo</span>
+                    <strong>{{ item.statistics.without_file|intcomma }}</strong>
+                  </div>
+                  <div class="mt-1 flex justify-between gap-3">
+                    <span>Archivo no encontrado</span>
+                    <strong>{{ item.statistics.file_not_found|intcomma }}</strong>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  class="btn btn-ghost btn-sm mt-3 w-full"
+                  onclick="document.getElementById('modal_missing_district_{{ item.district.distrito }}').showModal()"
+                >
+                  Ver secciones faltantes
+                </button>
+              {% endif %}
+            </div>
+
+            <div class="card-actions mt-5">
+              {% if item.package.exists %}
+                <a href="{{ item.package.download_url }}" class="btn btn-secondary w-full gap-2">
+                  <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor" class="size-5">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M3 16.5v2.25A2.25 2.25 0 0 0 5.25 21h13.5A2.25 2.25 0 0 0 21 18.75V16.5m-4.5-6L12 15m0 0-4.5-4.5M12 15V3" />
+                  </svg>
+                  Descargar ZIP
+                </a>
+              {% else %}
+                <button type="button" class="btn w-full" disabled>Paquete pendiente</button>
+              {% endif %}
+            </div>
+          </div>
+
+          {% if item.statistics.missing %}
+            <dialog id="modal_missing_district_{{ item.district.distrito }}" class="modal modal-bottom sm:modal-middle">
+              <div class="modal-box w-[95vw] max-w-6xl">
+                <div class="flex items-start justify-between gap-4">
+                  <div>
+                    <h3 class="text-xl font-bold text-secondary">
+                      Secciones faltantes del Distrito {{ item.district.distrito|stringformat:"02d" }}
+                    </h3>
+                    <p class="mt-1 text-sm text-base-content/65">
+                      Nominativo de secciones elegibles sin un archivo PUSINEX disponible.
+                    </p>
+                  </div>
+                  <form method="dialog">
+                    <button class="btn btn-sm btn-circle btn-ghost" aria-label="Cerrar">✕</button>
+                  </form>
+                </div>
+
+                <div class="mt-5 max-h-[68vh] space-y-6 overflow-y-auto pr-1">
+                  {% for group in item.statistics.missing_groups %}
+                    <section>
+                      <div class="mb-2 flex items-center justify-between gap-3">
+                        <h4 class="font-bold text-base-content">{{ group.label }}</h4>
+                        <span class="badge badge-outline">{{ group.sections|length|intcomma }}</span>
+                      </div>
+
+                      {% if group.sections %}
+                        <div class="overflow-x-auto rounded-box border border-base-200">
+                          <table class="table table-sm">
+                            <thead class="bg-base-200/60">
+                              <tr>
+                                <th>Municipio</th>
+                                <th>Sección</th>
+                                <th>Última revisión</th>
+                                <th>Archivo registrado</th>
+                              </tr>
+                            </thead>
+                            <tbody>
+                              {% for missing_section in group.sections %}
+                                <tr>
+                                  <td>
+                                    <span class="font-mono">{{ missing_section.municipality|stringformat:"03d" }}</span>
+                                    {{ missing_section.municipality_name }}
+                                  </td>
+                                  <td>
+                                    <a
+                                      href="{% url 'cartografia:seccion' pk=missing_section.section_pk %}"
+                                      class="link link-secondary font-mono font-semibold"
+                                    >
+                                      {{ missing_section.section|stringformat:"04d" }}
+                                    </a>
+                                  </td>
+                                  <td>
+                                    {% if missing_section.revision_date %}
+                                      {{ missing_section.revision_date|date:"d/m/Y" }}
+                                    {% else %}
+                                      —
+                                    {% endif %}
+                                  </td>
+                                  <td class="max-w-xs break-all font-mono text-xs">
+                                    {{ missing_section.filename|default:"—" }}
+                                  </td>
+                                </tr>
+                              {% endfor %}
+                            </tbody>
+                          </table>
+                        </div>
+                      {% else %}
+                        <p class="rounded-box bg-base-200/40 p-3 text-sm text-base-content/60">
+                          Sin secciones en esta condición.
+                        </p>
+                      {% endif %}
+                    </section>
+                  {% endfor %}
+                </div>
+
+                <div class="modal-action">
+                  <form method="dialog">
+                    <button class="btn">Cerrar</button>
+                  </form>
+                </div>
+              </div>
+              <form method="dialog" class="modal-backdrop">
+                <button>Cerrar</button>
+              </form>
+            </dialog>
+          {% endif %}
+        </article>
+      {% empty %}
+        <div class="alert alert-warning md:col-span-2 xl:col-span-3">
+          No se encontraron distritos registrados para la entidad.
+        </div>
+      {% endfor %}
+    </div>
+  </div>
+
+  {% if perms.cartografia.add_pusinex or perms.cartografia.generate_pusinex_packages %}
+    <div class="divider py-3">Administración</div>
+
+    <section class="rounded-3xl border border-base-300 bg-base-100 p-6 shadow-md">
+      <div class="mb-5">
+        <h2 class="text-2xl font-bold text-base-content">Acciones autorizadas</h2>
+        <p class="mt-1 text-sm text-base-content/65">
+          Estas opciones están disponibles de acuerdo con los permisos asignados a tu cuenta.
+        </p>
+      </div>
+
+      <div class="grid grid-cols-1 gap-5 md:grid-cols-2">
+        {% if perms.cartografia.add_pusinex %}
+          <div class="card border border-base-200 bg-base-200/30">
+            <div class="card-body">
+              <h3 class="card-title text-primary">
+                <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor" class="size-6">
+                  <path stroke-linecap="round" stroke-linejoin="round" d="M12 4.5v15m7.5-7.5h-15" />
+                </svg>
+                Subir PUSINEX
+              </h3>
+              <p class="text-sm text-base-content/70">
+                Registra una nueva revisión y su archivo PDF para una sección electoral.
+              </p>
+              <div class="card-actions mt-4">
+                <a href="{% url 'cartografia:create' %}" class="btn btn-primary w-full">
+                  Comenzar carga
+                </a>
+              </div>
+            </div>
+          </div>
+        {% endif %}
+
+        {% if perms.cartografia.generate_pusinex_packages %}
+          <div class="card border border-base-200 bg-base-200/30">
+            <div class="card-body">
+              <h3 class="card-title text-secondary">
+                <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor" class="size-6">
+                  <path stroke-linecap="round" stroke-linejoin="round" d="M9 8.25H7.5a2.25 2.25 0 0 0-2.25 2.25v9a2.25 2.25 0 0 0 2.25 2.25h9a2.25 2.25 0 0 0 2.25-2.25v-9a2.25 2.25 0 0 0-2.25-2.25H15M9 12l3 3m0 0 3-3m-3 3V2.25" />
+                </svg>
+                Generar paquetes
+              </h3>
+              <p class="text-sm text-base-content/70">
+                Reconstruye el paquete estatal y todos los paquetes distritales con las revisiones vigentes.
+              </p>
+              <div class="card-actions mt-4">
+                <form method="post" action="{% url 'cartografia:generate_packages' %}" class="w-full">
+                  {% csrf_token %}
+                  <button type="submit" class="btn btn-secondary w-full">
+                    {% if state_package.exists %}Actualizar paquetes{% else %}Generar paquetes{% endif %}
+                  </button>
+                </form>
+              </div>
+            </div>
+          </div>
+        {% endif %}
+      </div>
+    </section>
+  {% endif %}
+
+</section>
+{% endblock %}

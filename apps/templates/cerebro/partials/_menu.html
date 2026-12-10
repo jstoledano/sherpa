@@ -1,0 +1,353 @@
+{% load static %}
+{% load sgc %}
+
+{% active request '^/$' as home_active %}
+{% active request '^/(cecyrd|pusinex|kpi|vozmac)(/|$)' as indicadores_active %}
+{% active request '^/(docs|pmml)(/|$)' as docs_active %}
+{% active request '^/agenda(/|$)' as agenda_active %}
+{% active request '^/ideas(/|$)' as ideas_active %}
+{% active request '^/cartografia(/|$)' as cartografia_active %}
+
+<li>
+  <a class="flex items-center gap-2 {{ home_active }} {% if home_active %}is-active{% endif %}" href="{% url 'index' %}" {% if home_active %}aria-current="page" {% endif %}>
+    <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor" class="size-6">
+      <path stroke-linecap="round" stroke-linejoin="round" d="m2.25 12 8.954-8.955c.44-.439 1.152-.439 1.591 0L21.75 12M4.5 9.75v10.125c0 .621.504 1.125 1.125 1.125H9.75v-4.875c0-.621.504-1.125 1.125-1.125h2.25c.621 0 1.125.504 1.125 1.125V21h4.125c.621 0 1.125-.504 1.125-1.125V9.75M8.25 21h8.25" />
+    </svg>
+    Portada
+  </a>
+</li>
+<li class="lg:relative">
+  <details>
+    <summary class="flex items-center gap-2 transition-all {% if indicadores_active %}active is-active bg-gradient-to-r from-primary to-secondary text-primary-content rounded-btn font-semibold shadow-md{% endif %}">
+      <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor" class="size-6">
+        <path stroke-linecap="round" stroke-linejoin="round" d="M3.75 3v11.25A2.25 2.25 0 0 0 6 16.5h2.25M3.75 3h-1.5m1.5 0h16.5m0 0h1.5m-1.5 0v11.25A2.25 2.25 0 0 1 18 16.5h-2.25m-7.5 0h7.5m-7.5 0-1 3m8.5-3 1 3m0 0 .5 1.5m-.5-1.5h-9.5m0 0-.5 1.5m.75-9 3-3 2.148 2.148A12.061 12.061 0 0 1 16.5 7.605" />
+      </svg>
+      Indicadores
+    </summary>
+    <ul class="menu menu-sm bg-base-100 rounded-box shadow-lg p-2 mt-2 lg:absolute lg:left-0 lg:top-full lg:mt-2 lg:w-72 lg:z-20">
+
+      <li>
+        <a class="flex items-center gap-2" href="{% url 'cecyrd:index' %}">
+          <svg
+            xmlns="http://www.w3.org/2000/svg"
+            width="24"
+            height="24"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.25"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            class="icon icon-tabler icons-tabler-outline icon-tabler-id"
+          >
+            <path stroke="none" d="M0 0h24v24H0z" fill="none" />
+            <path d="M3 7a3 3 0 0 1 3 -3h12a3 3 0 0 1 3 3v10a3 3 0 0 1 -3 3h-12a3 3 0 0 1 -3 -3l0 -10" />
+            <path d="M7 10a2 2 0 1 0 4 0a2 2 0 1 0 -4 0" />
+            <path d="M15 8l2 0" />
+            <path d="M15 12l2 0" />
+            <path d="M7 16l10 0" />
+          </svg>
+
+          Evaluación de CECyRD
+        </a>
+      </li>
+
+
+      <li>
+        <a class="flex items-center gap-2" href="{% url 'art141:dashboard' %}">
+          <svg
+            xmlns="http://www.w3.org/2000/svg"
+            width="24"
+            height="24"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.25"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            class="icon icon-tabler icons-tabler-outline icon-tabler-disabled"
+          >
+            <path stroke="none" d="M0 0h24v24H0z" fill="none" />
+            <path d="M9 5a2 2 0 1 0 4 0a2 2 0 1 0 -4 0" />
+            <path d="M11 7l0 8l4 0l4 5" />
+            <path d="M11 11l5 0" />
+            <path d="M7 11.5a5 5 0 1 0 6 7.5" />
+          </svg>
+
+          Artículo 141
+        </a>
+      </li>
+
+    </ul>
+  </details>
+</li>
+<li class="lg:relative">
+  <details>
+    <summary class="flex items-center gap-2 transition-all {% if docs_active %}active is-active bg-gradient-to-r from-primary to-secondary text-primary-content rounded-btn font-semibold shadow-md{% endif %}">
+      <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round" class="icon icon-tabler icons-tabler-outline icon-tabler-books">
+        <path stroke="none" d="M0 0h24v24H0z" fill="none" />
+        <path d="M5 5a1 1 0 0 1 1 -1h2a1 1 0 0 1 1 1v14a1 1 0 0 1 -1 1h-2a1 1 0 0 1 -1 -1l0 -14" />
+        <path d="M9 5a1 1 0 0 1 1 -1h2a1 1 0 0 1 1 1v14a1 1 0 0 1 -1 1h-2a1 1 0 0 1 -1 -1l0 -14" />
+        <path d="M5 8h4" />
+        <path d="M9 16h4" />
+        <path d="M13.803 4.56l2.184 -.53c.562 -.135 1.133 .19 1.282 .732l3.695 13.418a1.02 1.02 0 0 1 -.634 1.219l-.133 .041l-2.184 .53c-.562 .135 -1.133 -.19 -1.282 -.732l-3.695 -13.418a1.02 1.02 0 0 1 .634 -1.219l.133 -.041" />
+        <path d="M14 9l4 -1" />
+        <path d="M16 16l3.923 -.98" />
+      </svg>
+      Documentación
+    </summary>
+    <ul class="menu menu-sm bg-base-100 rounded-box shadow-lg p-2 mt-2 lg:absolute lg:left-0 lg:top-full lg:mt-2 lg:w-56 lg:z-20">
+      <li>
+        <a href="{% url 'docs:index' %}" class="flex items-center gap-2">
+          <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round" class="icon icon-tabler icons-tabler-outline icon-tabler-book">
+            <path stroke="none" d="M0 0h24v24H0z" fill="none" />
+            <path d="M3 19a9 9 0 0 1 9 0a9 9 0 0 1 9 0" />
+            <path d="M3 6a9 9 0 0 1 9 0a9 9 0 0 1 9 0" />
+            <path d="M3 6l0 13" />
+            <path d="M12 6l0 13" />
+            <path d="M21 6l0 13" />
+          </svg>
+          Explorar Documentos
+        </a>
+      </li>
+      <li>
+        <a href="{% url 'pmml:register' %}" class="flex items-center gap-2">
+          <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor" class="size-5">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M21.75 6.75v10.5a2.25 2.25 0 0 1-2.25 2.25h-15a2.25 2.25 0 0 1-2.25-2.25V6.75m19.5 0A2.25 2.25 0 0 0 19.5 4.5h-15a2.25 2.25 0 0 0-2.25 2.25m19.5 0v.243a2.25 2.25 0 0 1-1.07 1.916l-7.5 4.615a2.25 2.25 0 0 1-2.36 0L3.32 8.91a2.25 2.25 0 0 1-1.07-1.916V6.75" />
+          </svg>
+          Suscribirse a Alertas
+        </a>
+      </li>
+      <li>
+        <a href="{% url 'docs:cmi_movil_help' %}" class="flex items-center gap-2">
+          <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor" class="size-6">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M8.25 18.75a1.5 1.5 0 0 1-3 0m3 0a1.5 1.5 0 0 0-3 0m3 0h6m-9 0H3.375a1.125 1.125 0 0 1-1.125-1.125V14.25m17.25 4.5a1.5 1.5 0 0 1-3 0m3 0a1.5 1.5 0 0 0-3 0m3 0h1.125c.621 0 1.129-.504 1.09-1.124a17.902 17.902 0 0 0-3.213-9.193 2.056 2.056 0 0 0-1.58-.86H14.25M16.5 18.75h-2.25m0-11.177v-.958c0-.568-.422-1.048-.987-1.106a48.554 48.554 0 0 0-10.026 0 1.106 1.106 0 0 0-.987 1.106v7.635m12-6.677v6.677m0 4.5v-4.5m0 0h-12" />
+          </svg>
+          CMI Móvil
+        </a>
+      </li>
+    </ul>
+  </details>
+</li>
+<li>
+
+  <a class="flex items-center gap-2 {{ agenda_active }} {% if agenda_active %}is-active{% endif %}"
+     href="{% url 'agenda:dashboard' %}"
+     {% if agenda_active %}aria-current="page"{% endif %}>
+
+    <svg xmlns="http://www.w3.org/2000/svg"
+         width="24"
+         height="24"
+         viewBox="0 0 24 24"
+         fill="none"
+         stroke="currentColor"
+         stroke-width="1.25"
+         stroke-linecap="round"
+         stroke-linejoin="round"
+         class="icon icon-tabler icons-tabler-outline icon-tabler-calendar-smile size-6">
+
+      <path stroke="none"
+            d="M0 0h24v24H0z"
+            fill="none" />
+
+      <path d="M4 7a2 2 0 0 1 2 -2h12a2 2 0 0 1 2 2v12a2 2 0 0 1 -2 2h-12a2 2 0 0 1 -2 -2v-12m12 -4v4m-8 -4v4m-4 4h16m-9.995 3h.01m3.99 0h.01" />
+
+      <path d="M10.005 17a3.5 3.5 0 0 0 4 0" />
+
+    </svg>
+
+    Agenda
+
+  </a>
+
+</li>
+<li class="lg:relative">
+  <details>
+    <summary class="flex items-center gap-2 transition-all {% if cartografia_active %}active is-active bg-gradient-to-r from-primary to-secondary text-primary-content rounded-btn font-semibold shadow-md{% endif %}">
+      <svg xmlns="http://www.w3.org/2000/svg"
+           width="24"
+           height="24"
+           viewBox="0 0 24 24"
+           fill="none"
+           stroke="currentColor"
+           stroke-width="1.5"
+           stroke-linecap="round"
+           stroke-linejoin="round"
+           class="size-6">
+        <path stroke="none" d="M0 0h24v24H0z" fill="none" />
+        <path d="M9 6.75V15m6-6v8.25m.503 3.498 4.875-2.437c.381-.19.622-.58.622-1.006V4.82c0-.836-.88-1.38-1.628-1.006l-3.869 1.934c-.317.159-.69.159-1.006 0L9.503 3.252a1.125 1.125 0 0 0-1.006 0L3.622 5.689C3.24 5.88 3 6.27 3 6.695V19.18c0 .836.88 1.38 1.628 1.006l3.869-1.934c.317-.159.69-.159 1.006 0l4.994 2.497c.317.158.69.158 1.006 0Z" />
+      </svg>
+      Cartografía
+    </summary>
+
+    <ul class="menu menu-sm bg-base-100 rounded-box shadow-lg p-2 mt-2 lg:absolute lg:left-0 lg:top-full lg:mt-2 lg:w-72 lg:z-20">
+
+      {# Marco Geográfico Electoral #}
+      <li>
+        <a href="{% url 'cartografia:index' %}"
+           class="flex items-center gap-2">
+          <svg xmlns="http://www.w3.org/2000/svg"
+               width="24"
+               height="24"
+               viewBox="0 0 24 24"
+               fill="none"
+               stroke="currentColor"
+               stroke-width="2"
+               stroke-linecap="round"
+               stroke-linejoin="round"
+               class="size-6 shrink-0">
+            <path stroke="none" d="M0 0h24v24H0z" fill="none" />
+            <path d="M9.718 17.359l-.718 -.359l-6 3v-13l6 -3l6 3l6 -3v7.5" />
+            <path d="M9 4v13" />
+            <path d="M15 7v4" />
+            <path d="M17.8 20.817l-2.172 1.138a.392 .392 0 0 1 -.568 -.41l.415 -2.411l-1.757 -1.707a.389 .389 0 0 1 .217 -.665l2.428 -.352l1.086 -2.193a.392 .392 0 0 1 .702 0l1.086 2.193l2.428 .352a.39 .39 0 0 1 .217 .665l-1.757 1.707l.414 2.41a.39 .39 0 0 1 -.567 .411l-2.172 -1.138" />
+          </svg>
+          Marco Geográfico Electoral
+        </a>
+      </li>
+
+{# VNM 2026 - Cobertura #}
+<li>
+  <a href="{% url 'cartografia:vnm2026_cobertura' %}"
+     class="flex items-center gap-2">
+    <svg xmlns="http://www.w3.org/2000/svg"
+         width="24"
+         height="24"
+         viewBox="0 0 24 24"
+         fill="none"
+         stroke="currentColor"
+         stroke-width="1"
+         stroke-linecap="round"
+         stroke-linejoin="round"
+         class="size-6 shrink-0">
+      <path stroke="none" d="M0 0h24v24H0z" fill="none" />
+      <path d="M3 7l6 -3l6 3l6 -3v13l-6 3l-6 -3l-6 3v-13" />
+      <path d="M9 12v.01" />
+      <path d="M6 13v.01" />
+      <path d="M17 15l-4 -4" />
+      <path d="M13 15l4 -4" />
+    </svg>
+    VNM 2026 - Cobertura
+  </a>
+</li>
+
+{# VNM 2026 - Actualización #}
+<li>
+  <a href="{% url 'cartografia:vnm2026_actualizacion' %}"
+     class="flex items-center gap-2">
+    <svg xmlns="http://www.w3.org/2000/svg"
+         width="24"
+         height="24"
+         viewBox="0 0 24 24"
+         fill="none"
+         stroke="currentColor"
+         stroke-width="1.25"
+         stroke-linecap="round"
+         stroke-linejoin="round"
+         class="size-6 shrink-0">
+      <path stroke="none" d="M0 0h24v24H0z" fill="none" />
+      <path d="M12 18.5l-3 -1.5l-6 3v-13l6 -3l6 3l6 -3v7.5" />
+      <path d="M9 4v13" />
+      <path d="M15 7v5.5" />
+      <path d="M21.121 20.121a3 3 0 1 0 -4.242 0c.418 .419 1.125 1.045 2.121 1.879c1.051 -.89 1.759 -1.516 2.121 -1.879" />
+      <path d="M19 18v.01" />
+    </svg>
+    VNM 2026 - Actualización
+  </a>
+</li>
+
+      {# Gestión de PUSINEX #}
+      <li>
+        <a href="{% url 'cartografia:administration' %}"
+           class="flex items-center gap-2">
+          <svg xmlns="http://www.w3.org/2000/svg"
+               width="24"
+               height="24"
+               viewBox="0 0 24 24"
+               fill="none"
+               stroke="currentColor"
+               stroke-width="1"
+               stroke-linecap="round"
+               stroke-linejoin="round"
+               class="size-6 shrink-0">
+            <path stroke="none" d="M0 0h24v24H0z" fill="none" />
+            <path d="M16 6a2 2 0 1 0 4 0a2 2 0 1 0 -4 0" />
+            <path d="M4 12a2 2 0 1 0 4 0a2 2 0 1 0 -4 0" />
+            <path d="M4 18a2 2 0 1 0 4 0a2 2 0 1 0 -4 0" />
+            <path d="M16 18a2 2 0 1 0 4 0a2 2 0 1 0 -4 0" />
+            <path d="M8 18h8" />
+            <path d="M18 20v1" />
+            <path d="M18 3v1" />
+            <path d="M6 20v1" />
+            <path d="M6 10v-7" />
+            <path d="M12 3v18" />
+            <path d="M18 8v8" />
+            <path d="M8 12h13" />
+            <path d="M21 6h-1" />
+            <path d="M16 6h-13" />
+            <path d="M3 12h1" />
+            <path d="M20 18h1" />
+            <path d="M3 18h1" />
+            <path d="M6 14v2" />
+          </svg>
+          Gestión de PUSINEX
+        </a>
+      </li>
+
+      {# Localidades — próximo desarrollo #}
+      <li>
+        <span class="flex items-center gap-2 opacity-50 cursor-not-allowed">
+          <svg xmlns="http://www.w3.org/2000/svg"
+               width="24"
+               height="24"
+               viewBox="0 0 24 24"
+               fill="none"
+               stroke="currentColor"
+               stroke-width="2"
+               stroke-linecap="round"
+               stroke-linejoin="round"
+               class="size-6 shrink-0">
+            <path stroke="none" d="M0 0h24v24H0z" fill="none" />
+            <path d="M14.828 10.828a4 4 0 1 0 -5.656 0l2.828 2.829l2.828 -2.829" />
+            <path d="M12 8v.01" />
+            <path d="M6 12h-.142a2 2 0 0 0 -1.923 1.45l-.858 3a2 2 0 0 0 1.924 2.55h13.999a2 2 0 0 0 1.923 -2.55l-.857 -3a2 2 0 0 0 -1.923 -1.45h-.143" />
+          </svg>
+          Localidades
+        </span>
+      </li>
+
+      {# Comunidades — próximo desarrollo #}
+      <li>
+        <span class="flex items-center gap-2 opacity-50 cursor-not-allowed">
+          <svg xmlns="http://www.w3.org/2000/svg"
+               width="24"
+               height="24"
+               viewBox="0 0 24 24"
+               fill="none"
+               stroke="currentColor"
+               stroke-width="2"
+               stroke-linecap="round"
+               stroke-linejoin="round"
+               class="size-6 shrink-0">
+            <path stroke="none" d="M0 0h24v24H0z" fill="none" />
+            <path d="M8 9l5 5v7h-5v-4m0 4h-5v-7l5 -5m1 1v-6a1 1 0 0 1 1 -1h10a1 1 0 0 1 1 1v17h-8" />
+            <path d="M13 7l0 .01" />
+            <path d="M17 7l0 .01" />
+            <path d="M17 11l0 .01" />
+            <path d="M17 15l0 .01" />
+          </svg>
+          Comunidades
+        </span>
+      </li>
+
+    </ul>
+  </details>
+</li>
+<li>
+  <a class="flex items-center gap-2 {{ ideas_active }} {% if ideas_active %}is-active{% endif %}" href="{% url 'ideas:index' %}" {% if ideas_active %}aria-current="page" {% endif %}>
+    <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor" class="size-6">
+      <path stroke-linecap="round" stroke-linejoin="round" d="M12 18v-5.25m0 0a6.01 6.01 0 0 0 1.5-.189m-1.5.189a6.01 6.01 0 0 1-1.5-.189m3.75 7.478a12.06 12.06 0 0 1-4.5 0m3.75 2.383a14.406 14.406 0 0 1-3 0M14.25 18v-.192c0-.983.658-1.823 1.508-2.316a7.5 7.5 0 1 0-7.517 0c.85.493 1.509 1.333 1.509 2.316V18" />
+    </svg>
+    Ideas
+  </a>
+</li>

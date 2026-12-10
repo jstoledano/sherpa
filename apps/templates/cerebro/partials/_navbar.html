@@ -1,0 +1,62 @@
+{% load static navbar_tags %}
+{% navbar_identity request.user as identity %}
+<link rel="stylesheet" href="{% static 'css/navbar-profile.css' %}">
+
+<nav class="navbar bg-base-100 border-b border-base-300 shadow-sm relative z-50 cmi-navbar" aria-label="Navegación principal">
+  <div class="navbar-start">
+    <details class="cmi-dropdown cmi-mobile-navigation" data-navbar-disclosure>
+      <summary class="btn btn-ghost" aria-label="Abrir menú de navegación{% if identity %}. Sesión activa de {{ identity.name }}{% endif %}"
+               aria-expanded="false" aria-haspopup="true" aria-controls="cmi-mobile-menu">
+        <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" fill="none" viewBox="0 0 24 24" stroke="currentColor" aria-hidden="true">
+          <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 12h8m-8 6h16" />
+        </svg>
+        {% if identity %}<span class="cmi-session-dot cmi-mobile-session" aria-hidden="true"></span>{% endif %}
+      </summary>
+      <ul id="cmi-mobile-menu" class="menu menu-sm bg-base-100 rounded-box shadow cmi-dropdown-panel">
+        {% if identity %}
+          <li class="cmi-mobile-profile">
+            <div class="cmi-profile-identity">{% include 'cerebro/partials/_navbar_identity.html' %}</div>
+          </li>
+          <li>{% include 'cerebro/partials/_navbar_logout.html' %}</li>
+        {% else %}
+          <li><a href="{% url 'login' %}">Iniciar sesión</a></li>
+        {% endif %}
+        {% include 'cerebro/partials/_menu.html' %}
+      </ul>
+    </details>
+    <a href="{% url 'index' %}" class="btn btn-ghost h-auto min-h-0 px-2 py-2 cmi-brand">
+      <img src="{% static 'img/logo2026/LOGO-COLOR-1.png' %}" alt="Instituto Nacional Electoral" class="h-16 w-auto object-contain">
+    </a>
+  </div>
+
+  <div class="navbar-center cmi-desktop-navigation">
+    <ul class="menu menu-horizontal px-1">
+      {% include 'cerebro/partials/_menu.html' %}
+    </ul>
+  </div>
+
+  <div class="navbar-end">
+    <form class="cmi-navbar-search" action="{% url 'docs:buscador' %}" method="get" role="search">
+      <label class="input input-bordered flex items-center gap-2">
+        <span class="cmi-sr-only">Buscar documentos</span>
+        <input type="search" name="q" placeholder="Buscar documentos" autocomplete="off">
+      </label>
+    </form>
+    <div class="cmi-desktop-profile">
+      {% if identity %}
+        <details class="cmi-dropdown" data-navbar-disclosure>
+          <summary class="btn btn-ghost cmi-profile-identity" aria-expanded="false" aria-haspopup="true" aria-controls="cmi-profile-menu">
+            {% include 'cerebro/partials/_navbar_identity.html' %}
+          </summary>
+          <ul id="cmi-profile-menu" class="menu menu-sm bg-base-100 rounded-box shadow cmi-dropdown-panel">
+            <li><span class="cmi-profile-full-name">{{ identity.name }}</span></li>
+            <li>{% include 'cerebro/partials/_navbar_logout.html' %}</li>
+          </ul>
+        </details>
+      {% else %}
+        <a href="{% url 'login' %}" class="btn btn-ghost">Iniciar sesión</a>
+      {% endif %}
+    </div>
+  </div>
+</nav>
+<script src="{% static 'js/navbar-profile.js' %}" defer></script>

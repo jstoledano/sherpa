@@ -1,0 +1,706 @@
+{% extends 'cerebro/base.html' %}
+{% load static %}
+{% load humanize %}
+
+{% block title %}Expediente Sección {{ seccion.seccion|stringformat:"04d" }} - Cartografía{% endblock %}
+
+{% block head %}
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin=""/>
+{% endblock head %}
+
+{% block content %}
+<section class="space-y-10">
+
+  <div class="flex flex-col gap-2">
+    <div class="text-sm breadcrumbs text-base-content/60 font-medium">
+      <ul>
+        <li>
+          <a href="{% url 'cartografia:index' %}" class="inline-flex items-center gap-1 hover:text-primary transition-colors">
+            <svg
+              xmlns="http://www.w3.org/2000/svg"
+              fill="none"
+              viewBox="0 0 24 24"
+              stroke-width="1.5"
+              stroke="currentColor"
+              class="size-4"
+            >
+              <path
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                d="M15 10.5a3 3 0 1 1-6 0 3 3 0 0 1 6 0Z"
+              />
+              <path
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                d="M19.5 10.5c0 7.142-7.5 11.25-7.5 11.25S4.5 17.642 4.5 10.5a7.5 7.5 0 1 1 15 0Z"
+              />
+            </svg>
+            Entidad (Tlaxcala)
+          </a>
+        </li>
+        <li><a href="{% url 'cartografia:distrito' pk=seccion.distrito.pk %}" class="hover:text-primary transition-colors">Distrito {{ seccion.distrito.distrito|stringformat:"02d" }}</a></li>
+        <li><a href="{% url 'cartografia:distrito_local' pk=seccion.distrito_l_id %}" class="hover:text-primary transition-colors">Distrito local {{ seccion.distrito_l.distrito_local|stringformat:"02d" }}</a></li>
+        <li><a href="{% url 'cartografia:municipio' pk=seccion.municipio.pk %}" class="hover:text-primary transition-colors">Municipio {{ seccion.municipio.nombre }}</a></li>
+        <li class="text-base-content/80">Sección {{ seccion.seccion|stringformat:"04d" }}</li>
+      </ul>
+    </div>
+
+<div class="flex flex-col gap-4 md:flex-row md:items-start md:justify-between">
+
+  <div>
+    <h1 class="text-4xl md:text-5xl font-extrabold text-base-content tracking-tight">
+      Expediente Sección
+      <span class="text-primary">
+        {{ seccion.seccion|stringformat:"04d" }}
+      </span>
+    </h1>
+  </div>
+
+  {% include "cerebro/partials/_back2cart.html" %}
+
+</div>
+  </div>
+  <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
+
+    <div class="lg:col-span-8">
+      <div id="map" class="w-full h-[650px] rounded-box border border-base-300 relative z-[1]"></div>
+    </div>
+
+    <div class="lg:col-span-4">
+      <div class="card bg-base-100 card-border shadow-md border border-base-200 h-[650px]">
+        <div class="card-body flex flex-col justify-between">
+
+          <div class="stats stats-vertical shadow-sm border border-base-200 w-full bg-base-50/50 rounded-xl mb-4">
+            <div class="stat px-4 py-3">
+              <div class="stat-title text-xs uppercase font-bold tracking-wider opacity-60">Sección</div>
+              <div class="stat-value text-3xl">{{ seccion.seccion|stringformat:"04d" }}</div>
+            </div>
+            <div class="stat px-4 py-3 border-t border-base-200 bg-base-100/40">
+              <div class="stat-title text-xs uppercase font-bold tracking-wider opacity-60">Tipo de Sección</div>
+              <div class="stat-value text-xl whitespace-normal leading-tight">{{ seccion.get_tipo_display }}</div>
+            </div>
+            <div class="stat px-4 py-3 border-t border-base-200">
+              <div class="stat-title text-xs uppercase font-bold tracking-wider opacity-60">Padrón Electoral</div>
+              <div class="stat-value text-2xl text-secondary">{{ seccion.pe|intcomma }}</div>
+            </div>
+            <div class="stat px-4 py-3 border-t border-base-200 bg-base-100/40">
+              <div class="stat-title text-xs uppercase font-bold tracking-wider opacity-60">Lista Nominal</div>
+              <div class="stat-value text-2xl text-primary">{{ seccion.ln|intcomma }}</div>
+              {% if seccion.entidad.fecha_corte_pe_ln %}
+              <div class="mt-1 text-xs font-medium text-base-content/45">
+                Corte al {{ seccion.entidad.fecha_corte_pe_ln|date:"d/m/Y" }}
+              </div>
+              {% endif %}
+            </div>
+          </div>
+
+{% if vnm_2023 or vnm_2024 or vnm_2026_cobertura or vnm_2026_actualizacion %}
+  <div class="mb-4 rounded-xl border border-base-300 bg-base-200/30 p-4">
+
+    <div class="mb-3 text-xs font-bold uppercase tracking-wider text-base-content/55">
+      Verificación Nacional Muestral
+    </div>
+
+    <div class="flex flex-wrap gap-2">
+
+      {% if vnm_2023 %}
+        <span
+          class="badge border-0"
+          style="
+            background-color: var(--ine-gris-claro);
+            color: var(--ine-gris-oxford);
+          "
+        >
+          VNM 2023
+        </span>
+      {% endif %}
+
+      {% if vnm_2024 %}
+        <span
+          class="badge border-0"
+          style="
+            background-color: var(--ine-gris-medio);
+            color: var(--ine-blanco);
+          "
+        >
+          VNM 2024
+        </span>
+      {% endif %}
+
+      {% if vnm_2026_cobertura or vnm_2026_actualizacion %}
+        <span
+          class="badge gap-1 border-0 py-4"
+          style="
+            background-color: var(--ine-beige);
+            color: var(--ine-gris-oxford);
+          "
+        >
+
+          {% if vnm_2026_cobertura %}
+            <a
+              href="{% url 'cartografia:vnm2026_cobertura' %}"
+              class="inline-flex items-center transition-opacity hover:opacity-60"
+              title="VNM 2026 - Etapa de Cobertura"
+              aria-label="VNM 2026 - Etapa de Cobertura"
+            >
+              <svg
+                xmlns="http://www.w3.org/2000/svg"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.25"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                class="size-4"
+              >
+                <path stroke="none" d="M0 0h24v24H0z" fill="none" />
+                <path d="M3 12a9 9 0 1 0 18 0a9 9 0 1 0 -18 0" />
+                <path d="M14 10a2 2 0 1 0 -4 0v4a2 2 0 1 0 4 0" />
+              </svg>
+            </a>
+          {% endif %}
+
+          <span>VNM 2026</span>
+
+          {% if vnm_2026_actualizacion %}
+            <a
+              href="{% url 'cartografia:vnm2026_actualizacion' %}"
+              class="inline-flex items-center transition-opacity hover:opacity-60"
+              title="VNM 2026 - Etapa de Actualización"
+              aria-label="VNM 2026 - Etapa de Actualización"
+            >
+              <svg
+                xmlns="http://www.w3.org/2000/svg"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.25"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                class="size-4"
+              >
+                <path stroke="none" d="M0 0h24v24H0z" fill="none" />
+                <path d="M10 16v-6a2 2 0 1 1 4 0v6" />
+                <path d="M10 13h4" />
+                <path d="M12 3c7.2 0 9 1.8 9 9c0 7.2 -1.8 9 -9 9c-7.2 0 -9 -1.8 -9 -9c0 -7.2 1.8 -9 9 -9" />
+              </svg>
+            </a>
+          {% endif %}
+
+        </span>
+      {% endif %}
+
+    </div>
+
+  </div>
+  </div>
+{% endif %}
+
+          <div class="card-actions flex flex-col gap-3 mt-auto">
+
+            <button class="btn btn-neutral w-full gap-2 px-6" onclick="modal_pusi.showModal()">
+              🗺️ Ver PSI (Plano de la sección)
+            </button>
+
+            {% if es_urbana %}
+              {% if ultimo_pusinex and ultimo_pusinex.archivo %}
+                <button class="btn btn-primary w-full gap-2 px-6" onclick="modal_pusinex.showModal()">
+                  🏠 Ver PUSINEX (Números Ext.)
+                </button>
+              {% else %}
+                <div class="tooltip w-full" data-tip="El archivo PUSINEX no ha sido cargado">
+                  <button class="btn btn-disabled w-full gap-2 px-6">
+                    🚫 PUSINEX No Disponible
+                  </button>
+                </div>
+              {% endif %}
+
+            {% else %}
+              <div class="alert bg-base-200 text-sm py-3 font-medium opacity-80 justify-center">
+                🌾 Sección rural. PUSINEX solo está disponible para secciones urbanas.
+              </div>
+            {% endif %}
+
+            {% if ruta %}
+            <button class="btn btn-accent w-full gap-2 px-6" onclick="modal_ruta_maps.showModal()">
+              📍 Ver Ruta: Distrito a Casilla
+            </button>
+            {% else %}
+            <div class="tooltip w-full" data-tip="Faltan coordenadas de origen o destino">
+              <button class="btn btn-disabled w-full gap-2 px-6">
+                📍 Ruta No Disponible
+              </button>
+            </div>
+            {% endif %}
+
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+<div id="pusinex-zore-are-seccion" class="mt-6" aria-live="polite"></div>
+
+{% if seccion.localidades.exists %}
+
+<div class="w-full">
+
+  <div role="tablist" class="tabs tabs-lift tabs-xl">
+
+    <a
+      role="tab"
+      class="tab tab-active gap-2"
+    >
+      <svg
+        xmlns="http://www.w3.org/2000/svg"
+        width="24"
+        height="24"
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke="currentColor"
+        stroke-width="1.25"
+        stroke-linecap="round"
+        stroke-linejoin="round"
+        class="size-5"
+      >
+        <path
+          stroke="none"
+          d="M0 0h24v24H0z"
+          fill="none"
+        />
+        <path
+          d="M14.828 10.828a4 4 0 1 0 -5.656 0l2.828 2.829l2.828 -2.829"
+        />
+        <path d="M12 8v.01" />
+        <path
+          d="M6 12h-.142a2 2 0 0 0 -1.923 1.45l-.858 3a2 2 0 0 0 1.924 2.55h13.999a2 2 0 0 0 1.923 -2.55l-.857 -3a2 2 0 0 0 -1.923 -1.45h-.143"
+        />
+      </svg>
+
+      <span>Localidades Puntuales</span>
+
+      <span class="badge badge-sm badge-outline">
+        {{ seccion.localidades.count }}
+      </span>
+    </a>
+
+  </div>
+
+
+  <div
+    role="tabpanel"
+    class="rounded-b-box border border-t-0 border-base-300 bg-base-100 p-6"
+  >
+
+    <div class="mb-5">
+      <h2 class="text-xl font-bold">
+        Localidades Puntuales
+      </h2>
+
+      <p class="mt-1 text-sm text-base-content/60">
+        Localidades con representación cartográfica puntual dentro de la sección.
+      </p>
+    </div>
+
+
+    <div class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
+
+      {% for item in localidades_puntuales %}
+
+      <div
+        class="rounded-xl border border-base-200 bg-base-100 p-4 transition-colors hover:bg-base-200/30"
+      >
+
+        <div class="flex items-start gap-4">
+
+          <div
+            class="flex size-12 shrink-0 items-center justify-center rounded-xl bg-base-200 font-mono font-bold"
+          >
+            {{ item.localidad.localidad|stringformat:"04d" }}
+          </div>
+
+
+          <div class="min-w-0 flex-1">
+
+            <div class="font-semibold leading-tight">
+              {{ item.localidad.nombre }}
+            </div>
+
+            <div
+              class="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-sm text-base-content/60"
+            >
+
+              <span>
+                PE
+                <strong class="text-base-content">
+                  {{ item.localidad.padron|intcomma }}
+                </strong>
+              </span>
+
+              <span>
+                LN
+                <strong class="text-base-content">
+                  {{ item.localidad.lista_nominal|intcomma }}
+                </strong>
+              </span>
+
+            </div>
+
+          </div>
+
+
+          {% if item.ruta %}
+
+<button
+  type="button"
+  class="btn btn-ghost btn-sm btn-square shrink-0"
+  title="Ver ruta a la localidad"
+  aria-label="Ver ruta a {{ item.localidad.nombre }}"
+  data-ruta="{{ item.ruta }}"
+  data-localidad="{{ item.localidad.localidad|stringformat:'04d' }}"
+  data-nombre="{{ item.localidad.nombre }}"
+  onclick="abrirRutaLocalidad(this)"
+>
+
+            <svg
+              xmlns="http://www.w3.org/2000/svg"
+              width="24"
+              height="24"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.25"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              class="size-5"
+            >
+              <path
+                stroke="none"
+                d="M0 0h24v24H0z"
+                fill="none"
+              />
+              <path
+                d="M14.828 10.828a4 4 0 1 0 -5.656 0l2.828 2.829l2.828 -2.829"
+              />
+              <path d="M12 8v.01" />
+              <path
+                d="M6 12h-.142a2 2 0 0 0 -1.923 1.45l-.858 3a2 2 0 0 0 1.924 2.55h13.999a2 2 0 0 0 1.923 -2.55l-.857 -3a2 2 0 0 0 -1.923 -1.45h-.143"
+              />
+            </svg>
+
+          </button>
+
+{% else %}
+
+<div
+  class="tooltip"
+  data-tip="No hay coordenadas disponibles"
+>
+  <button
+    type="button"
+    class="btn btn-ghost btn-sm btn-square shrink-0"
+    disabled
+  >
+    <svg
+      xmlns="http://www.w3.org/2000/svg"
+      width="24"
+      height="24"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      stroke-width="1.25"
+      stroke-linecap="round"
+      stroke-linejoin="round"
+      class="size-5"
+    >
+      <path
+        stroke="none"
+        d="M0 0h24v24H0z"
+        fill="none"
+      />
+      <path
+        d="M14.828 10.828a4 4 0 1 0 -5.656 0l2.828 2.829l2.828 -2.829"
+      />
+      <path d="M12 8v.01" />
+      <path
+        d="M6 12h-.142a2 2 0 0 0 -1.923 1.45l-.858 3a2 2 0 0 0 1.924 2.55h13.999a2 2 0 0 0 1.923 -2.55l-.857 -3a2 2 0 0 0 -1.923 -1.45h-.143"
+      />
+    </svg>
+  </button>
+</div>
+
+{% endif %}
+
+        </div>
+
+      </div>
+
+      {% endfor %}
+
+    </div>
+
+  </div>
+
+</div>
+
+{% endif %}
+
+</section>
+
+{% if ruta %}
+<dialog id="modal_ruta_maps" class="modal modal-bottom sm:modal-middle">
+  <div class="modal-box w-[95vw] max-w-none h-[90vh] flex flex-col p-4 bg-base-100 overflow-hidden select-none">
+    <div class="flex justify-between items-center mb-2 flex-shrink-0">
+      <h3 class="font-bold text-lg text-accent">Ruta Oficial: Sede Distrital ➔ Casilla Sección {{ seccion.seccion|stringformat:"04d" }}</h3>
+      <form method="dialog"><button class="btn btn-sm btn-circle btn-ghost text-base-content hover:bg-base-300">✕</button></form>
+    </div>
+    <div class="flex-grow w-full border border-base-300 rounded-box overflow-hidden bg-base-200">
+      <iframe src="{{ ruta }}" class="w-full h-full" style="border:0;" allowfullscreen="" loading="lazy" referrerpolicy="no-referrer"></iframe>
+    </div>
+  </div>
+  <form method="dialog" class="modal-backdrop bg-black/40 backdrop-blur-sm"><button>close</button></form>
+</dialog>
+{% endif %}
+
+<dialog id="modal_pusi" class="modal modal-bottom sm:modal-middle">
+  <div class="modal-box w-[95vw] max-w-none h-[90vh] flex flex-col p-4 bg-base-100 overflow-hidden select-none">
+    <div class="flex justify-between items-center mb-2 flex-shrink-0">
+      <h3 class="font-bold text-lg text-neutral">Plano de la sección (PSI) - Sección {{ seccion.seccion|stringformat:"04d" }}</h3>
+      <form method="dialog"><button class="btn btn-sm btn-circle btn-ghost text-base-content hover:bg-base-300">✕</button></form>
+    </div>
+    <div class="flex-grow w-full border border-base-300 rounded-box overflow-hidden bg-base-200">
+      <iframe src="/media/pusinex/pusis/{{ seccion.seccion }}.pdf#view=FitH&zoom=page-width" class="w-full h-full block" style="border:0;" loading="eager"></iframe>
+    </div>
+  </div>
+  <form method="dialog" class="modal-backdrop bg-black/40 backdrop-blur-sm"><button>close</button></form>
+</dialog>
+
+{% if es_urbana and ultimo_pusinex and ultimo_pusinex.archivo %}
+<dialog id="modal_pusinex" class="modal modal-bottom sm:modal-middle">
+  <div class="modal-box w-[95vw] max-w-none h-[90vh] flex flex-col p-4 bg-base-100 overflow-hidden select-none">
+    <div class="flex justify-between items-center mb-2 flex-shrink-0">
+      <h3 class="font-bold text-lg text-primary">Plano PUSINEX - Sección {{ seccion.seccion|stringformat:"04d" }} (Rev: {{ ultimo_pusinex.f_act|date:"d/m/Y" }})</h3>
+      <form method="dialog"><button class="btn btn-sm btn-circle btn-ghost text-base-content hover:bg-base-300">✕</button></form>
+    </div>
+    <div class="flex-grow w-full border border-base-300 rounded-box overflow-hidden bg-base-200">
+      <iframe src="{{ ultimo_pusinex.archivo.url }}#view=FitH&zoom=page-width" class="w-full h-full block" style="border:0;" loading="eager"></iframe>
+    </div>
+  </div>
+  <form method="dialog" class="modal-backdrop bg-black/40 backdrop-blur-sm"><button>close</button></form>
+</dialog>
+{% endif %}
+
+<dialog
+  id="modal_ruta_localidad"
+  class="modal modal-bottom sm:modal-middle"
+>
+  <div
+    class="modal-box w-[95vw] max-w-none h-[90vh] flex flex-col p-4 bg-base-100 overflow-hidden select-none"
+  >
+
+    <div
+      class="flex justify-between items-center mb-2 flex-shrink-0"
+    >
+
+      <h3
+        id="titulo_ruta_localidad"
+        class="font-bold text-lg text-accent"
+      >
+        Ruta a Localidad
+      </h3>
+
+      <form method="dialog">
+        <button
+          class="btn btn-sm btn-circle btn-ghost text-base-content hover:bg-base-300"
+        >
+          ✕
+        </button>
+      </form>
+
+    </div>
+
+    <div
+      class="flex-grow w-full border border-base-300 rounded-box overflow-hidden bg-base-200"
+    >
+      <iframe
+        id="iframe_ruta_localidad"
+        src=""
+        class="w-full h-full"
+        style="border:0;"
+        allowfullscreen=""
+        loading="lazy"
+        referrerpolicy="no-referrer"
+      ></iframe>
+    </div>
+
+  </div>
+
+  <form
+    method="dialog"
+    class="modal-backdrop bg-black/40 backdrop-blur-sm"
+  >
+    <button>close</button>
+  </form>
+
+</dialog>
+
+{% endblock content %}
+
+{% block scripts %}
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
+<script src="{% static 'cartografia/zore_are.js' %}"></script>
+<script>
+  document.addEventListener("DOMContentLoaded", function() {
+      const map = L.map('map', { doubleClickZoom: false });
+
+L.tileLayer(
+    'https://basemaps.cartocdn.com/rastertiles/light_all/{z}/{x}/{y}{r}.png?key={{ carto_basemaps_api_key|escapejs }}',
+    {
+        maxZoom: 20,
+        attribution:
+            '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors, ' +
+            '&copy; <a href="https://carto.com/attribution/">CARTO</a>'
+    }
+).addTo(map);
+
+      const municipioData = {{ municipio_geojson|safe }};
+      const seccionData = {{ seccion_geojson|safe }};
+
+      const estilosINE = getComputedStyle(document.documentElement);
+
+      const INE = {
+        grisOxford: estilosINE
+          .getPropertyValue("--ine-gris-oxford")
+          .trim(),
+
+        grisMedio: estilosINE
+          .getPropertyValue("--ine-gris-medio")
+          .trim(),
+
+        grisClaro: estilosINE
+          .getPropertyValue("--ine-gris-claro")
+          .trim(),
+
+        beige: estilosINE
+          .getPropertyValue("--ine-beige")
+          .trim()
+      };
+
+      const capaMunicipio = L.geoJSON(municipioData, {
+        style: {
+          color: INE.grisMedio,
+          weight: 2,
+          opacity: 0.85,
+          fillColor: INE.grisClaro,
+          fillOpacity: 0.16
+        },
+        interactive: false
+      }).addTo(map);
+
+      const capaSeccion = L.geoJSON(seccionData, {
+        style: {
+          color: INE.grisOxford,
+          weight: 4,
+          opacity: 1,
+          fillColor: INE.beige,
+          fillOpacity: 0.42
+        },
+        onEachFeature: function (feature, layer) {
+          layer.bindTooltip(
+            "Sección " + String(feature.id).padStart(4, "0"),
+            {
+              permanent: true,
+              direction: "center",
+              className: "font-bold text-sm bg-white/90 border-none shadow-sm rounded-md"
+            }
+          );
+        }
+      }).addTo(map);
+
+      var overlayMaps = {
+          "Sección Actual": capaSeccion,
+          "Municipio": capaMunicipio
+      };
+            window.PusinexZoreAre.mount({
+        map: map, overlays: overlayMaps,
+        endpoint: "{% url 'cartografia:zore_are_api' %}",
+        nivel: "seccion", pk: "{{ seccion.pk }}",
+        card: "pusinex-zore-are-seccion"
+      });
+      L.control.layers(null, overlayMaps, { collapsed: false }).addTo(map);
+
+      // Centrar el mapa directamente en la sección
+      map.fitBounds(capaSeccion.getBounds());
+
+      let controlCentrar = L.control({position: 'topleft'});
+      controlCentrar.onAdd = function() {
+          const container = L.DomUtil.create('div', 'leaflet-bar leaflet-control');
+          const button = L.DomUtil.create('a', '', container);
+          button.innerHTML = '🎯';
+          button.href = '#';
+          button.title = 'Volver a centrar en la Sección';
+          button.style.display = 'flex';
+          button.style.alignItems = 'center';
+          button.style.justifyContent = 'center';
+          button.style.textDecoration = 'none';
+
+          L.DomEvent.on(button, 'click', function(e) {
+              L.DomEvent.stopPropagation(e);
+              L.DomEvent.preventDefault(e);
+              map.fitBounds(capaSeccion.getBounds());
+          });
+          return container;
+      };
+      controlCentrar.addTo(map);
+  });
+</script>
+
+  <script>
+  function abrirRutaLocalidad(button) {
+    const modal = document.getElementById(
+      "modal_ruta_localidad"
+    );
+
+    const iframe = document.getElementById(
+      "iframe_ruta_localidad"
+    );
+
+    const titulo = document.getElementById(
+      "titulo_ruta_localidad"
+    );
+
+    const ruta = button.dataset.ruta;
+    const localidad = button.dataset.localidad;
+    const nombre = button.dataset.nombre;
+
+    titulo.textContent =
+      `Ruta Oficial: Sede Distrital ➔ Localidad ${localidad} - ${nombre}`;
+
+    iframe.src = ruta;
+
+    modal.showModal();
+  }
+
+
+  document.addEventListener(
+    "DOMContentLoaded",
+    function () {
+      const modal = document.getElementById(
+        "modal_ruta_localidad"
+      );
+
+      if (modal) {
+        modal.addEventListener(
+          "close",
+          function () {
+            document.getElementById(
+              "iframe_ruta_localidad"
+            ).src = "";
+          }
+        );
+      }
+    }
+  );
+</script>
+{% endblock scripts %}
+

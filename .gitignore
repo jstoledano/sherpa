@@ -1,0 +1,46 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+build/
+dist/
+*.egg-info/
+.eggs/
+
+# Entornos virtuales
+.venv/
+venv/
+env/
+
+# Django
+*.log
+db.sqlite3
+db.sqlite3-journal
+/staticfiles/
+/local_settings.py
+*.pot
+
+# Media: conservar únicamente los .gitkeep de la estructura
+apps/media/**
+!apps/media/**/
+!apps/media/**/.gitkeep
+
+# Variables de entorno
+.env
+.env.*
+!.env.example
+
+# Herramientas
+.coverage
+htmlcov/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.idea/
+.vscode/
+
+# Sistema operativo
+.DS_Store
+Thumbs.db
