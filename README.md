@@ -124,6 +124,30 @@ python manage.py runserver
 La portada queda en <http://127.0.0.1:8000/> y la cartografía en
 <http://127.0.0.1:8000/cartografia/>.
 
+## Docker
+
+La imagen instala GDAL, GEOS y PROJ desde Debian, por lo que no hace falta
+instalarlos en el host. Solo se necesita Docker con Compose.
+
+```bash
+cp .env.example .env
+docker compose build
+docker compose up -d
+docker compose exec web python manage.py check
+docker compose exec web python manage.py createsuperuser
+```
+
+La aplicación queda disponible en <http://127.0.0.1:8000/>.
+
+Para ejecutar un comando puntual sin levantar la base de datos:
+
+```bash
+docker compose run --rm --no-deps web python manage.py check
+```
+
+Si el usuario no pertenece al grupo `docker`, usa `sudo docker compose ...` o
+añádelo con `sudo usermod -aG docker "$USER"` y vuelve a iniciar sesión.
+
 ## Estructura
 
 ```text

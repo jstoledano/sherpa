@@ -3,3 +3,5 @@ psycopg[binary]>=3.2
 djangorestframework>=3.16
 django-filter>=24.3
 openpyxl>=3.1
+gunicorn>=23.0
+whitenoise>=6.8
