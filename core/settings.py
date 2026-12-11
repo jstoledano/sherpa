@@ -34,6 +34,8 @@ INSTALLED_APPS = [
     "django.contrib.gis",
     "rest_framework",
     "django_filters",
+    "anymail",
+    "core",
     "apps.cartografia.apps.CartografiaConfig",
 ]
 
@@ -104,6 +106,40 @@ LOGIN_REDIRECT_URL = "cartografia:index"
 LOGOUT_REDIRECT_URL = "index"
 
 CARTO_BASEMAPS_API_KEY = os.environ.get("CARTO_BASEMAPS_API_KEY", "")
+
+EMAIL_BACKEND = os.environ.get(
+    "EMAIL_BACKEND",
+    "anymail.backends.mailgun.EmailBackend",
+)
+DEFAULT_FROM_EMAIL = os.environ.get(
+    "DEFAULT_FROM_EMAIL",
+    "Sherpa <postmaster@tlax.net>",
+)
+SERVER_EMAIL = os.environ.get(
+    "SERVER_EMAIL",
+    "postmaster@tlax.net",
+)
+EMAIL_SUBJECT_PREFIX = os.environ.get(
+    "EMAIL_SUBJECT_PREFIX",
+    "[Sherpa] ",
+)
+EMAIL_TIMEOUT = int(os.environ.get("EMAIL_TIMEOUT", "30"))
+
+ANYMAIL = {
+    "MAILGUN_API_KEY": os.environ.get("MAILGUN_API_KEY", ""),
+    "MAILGUN_SENDER_DOMAIN": os.environ.get(
+        "MAILGUN_SENDER_DOMAIN",
+        "tlax.net",
+    ),
+}
+
+if os.environ.get("MAILGUN_API_URL"):
+    ANYMAIL["MAILGUN_API_URL"] = os.environ["MAILGUN_API_URL"]
+
+if os.environ.get("MAILGUN_WEBHOOK_SIGNING_KEY"):
+    ANYMAIL["MAILGUN_WEBHOOK_SIGNING_KEY"] = os.environ[
+        "MAILGUN_WEBHOOK_SIGNING_KEY"
+    ]
 
 if os.environ.get("GEOS_LIBRARY_PATH"):
     GEOS_LIBRARY_PATH = os.environ["GEOS_LIBRARY_PATH"]

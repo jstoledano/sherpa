@@ -29,6 +29,15 @@ services:
       POSTGRES_HOST: db
       POSTGRES_PORT: 5432
       CARTO_BASEMAPS_API_KEY: ${CARTO_BASEMAPS_API_KEY:-}
+      MAILGUN_API_KEY: ${MAILGUN_API_KEY:-}
+      MAILGUN_SENDER_DOMAIN: ${MAILGUN_SENDER_DOMAIN:-tlax.net}
+      MAILGUN_API_URL: ${MAILGUN_API_URL:-}
+      MAILGUN_WEBHOOK_SIGNING_KEY: ${MAILGUN_WEBHOOK_SIGNING_KEY:-}
+      EMAIL_BACKEND: ${EMAIL_BACKEND:-anymail.backends.mailgun.EmailBackend}
+      DEFAULT_FROM_EMAIL: "${DEFAULT_FROM_EMAIL:-Sherpa <postmaster@tlax.net>}"
+      SERVER_EMAIL: ${SERVER_EMAIL:-postmaster@tlax.net}
+      EMAIL_SUBJECT_PREFIX: "${EMAIL_SUBJECT_PREFIX:-[Sherpa] }"
+      EMAIL_TIMEOUT: ${EMAIL_TIMEOUT:-30}
     ports:
       - "8000:8000"
     depends_on:

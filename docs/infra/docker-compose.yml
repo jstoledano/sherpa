@@ -1,0 +1,217 @@
+services:
+
+  # --[[ Servicio 1: El Reverse Proxy (Traefik) ]]--
+  traefik:
+    image: "traefik:latest"
+    container_name: "traefik"
+    restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    environment:
+      - DOCKER_API_VERSION=1.44      
+    ports:
+      - "80:80"
+      - "443:443"
+      - "127.0.0.1:8000:8080"
+    volumes:
+      - "/var/run/docker.sock:/var/run/docker.sock"
+      - "./traefik_config/acme.json:/etc/traefik/acme.json"
+      - "./traefik_config/traefik.yml:/etc/traefik/traefik.yml:ro"
+      - "./traefik_config/dynamic:/etc/traefik/dynamic:ro"
+    networks:
+      - web-proxy
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
+      
+  # --[[ Servicio: Cache Redis ]]--
+  redis:
+    image: redis:alpine
+    container_name: redis
+    restart: unless-stopped
+    networks:
+      - web-proxy
+
+  # --[[ Servicio 2: La Base de Datos (MariaDB) ]]--
+  mariadb:
+    image: "mariadb:10.11"
+    container_name: "mariadb"
+    restart: unless-stopped
+    networks:
+      - web-proxy
+    volumes:
+      - "./mariadb_data:/var/lib/mysql"
+      - "./mariadb_init:/docker-entrypoint-initdb.d:ro"
+    environment:
+      MYSQL_ROOT_PASSWORD: ${MARIADB_ROOT_PASSWORD}
+    command:
+      - "--transaction-isolation=READ-COMMITTED"
+      - "--binlog-format=ROW"
+    healthcheck:
+      test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # --[[ Servicio 3: Nextcloud ]]--
+  nextcloud:
+    image: nextcloud:latest
+    container_name: nextcloud
+    restart: unless-stopped
+    security_opt: 
+      - "apparmor:unconfined"
+    networks:
+      - web-proxy
+    depends_on:
+      - mariadb
+    volumes:
+      - nextcloud_app:/var/www/html
+      - "/mnt/nextcloud_data/nc:/var/www/html/data"
+      - "./nextcloud_config:/var/www/html/config"
+    environment:
+      - MYSQL_HOST=mariadb
+      - MYSQL_DATABASE=cloud
+      - MYSQL_USER=oc_javier
+      - MYSQL_PASSWORD=${NEXTCLOUD_DB_PASSWORD}
+      - REDIS_HOST=redis
+      - REDIS_HOST_PORT=6379
+    labels:
+      - "traefik.enable=true"
+      - "traefik.http.routers.nextcloud.rule=Host(`cloud.toledano.org`)"
+      - "traefik.http.routers.nextcloud.entrypoints=websecure"
+      - "traefik.http.routers.nextcloud.tls=true"
+      - "traefik.http.routers.nextcloud.tls.certresolver=letsencrypt"
+      - "traefik.http.services.nextcloud.loadbalancer.server.port=80"
+      - "traefik.http.routers.nextcloud.middlewares=nextcloud-headers,nextcloud-dav"
+      - "traefik.http.middlewares.nextcloud-headers.headers.stsseconds=15552000"
+      - "traefik.http.middlewares.nextcloud-headers.headers.frameDeny=true"
+      - "traefik.http.middlewares.nextcloud-headers.headers.contentTypeNosniff=true"
+      - "traefik.http.middlewares.nextcloud-headers.headers.browserXssFilter=true"
+      - "traefik.http.middlewares.nextcloud-headers.headers.customframeoptionsvalue=sameorigin"
+      - "traefik.http.middlewares.nextcloud-dav.redirectregex.regex=^https?://(.*)/.well-known/(card|cal)dav"
+      - "traefik.http.middlewares.nextcloud-dav.redirectregex.replacement=https://$${1}/remote.php/dav/"
+      - "traefik.http.middlewares.nextcloud-dav.redirectregex.permanent=true"
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"      
+
+# -- [[ Servicio 4: Nginx Pro - toledano.org (HUGO + ADS) ]] --
+  nginx-dev:
+    image: nginx:alpine
+    container_name: nginx-dev
+    restart: unless-stopped
+    networks:
+      - web-proxy
+    volumes:
+      # Carpeta 'public' generada por Hugo
+      - ./toledano_dev_hugo:/usr/share/nginx/html:ro
+      # Archivo ads.txt inyectado desde la carpeta toledano_root
+      # - ./toledano_dev_hugo:/usr/share/nginx/html
+    labels:
+      - "traefik.enable=true"
+      # Ahora responde a toledano.org y www
+      - "traefik.http.routers.nginx-dev.rule=Host(`toledano.org`) || Host(`www.toledano.org`)"
+      - "traefik.http.routers.nginx-dev.entrypoints=websecure"
+      - "traefik.http.routers.nginx-dev.tls=true"
+      - "traefik.http.routers.nginx-dev.tls.certresolver=letsencrypt"
+      - "traefik.http.services.nginx-dev.loadbalancer.server.port=80"
+
+  # -- [[ Servicio 5: ActualBudget ]] --
+  actualbudget:
+    image: actualbudget/actual-server:latest
+    container_name: actualbudget
+    restart: unless-stopped
+    networks:
+      - web-proxy
+    environment:
+      - ACTUAL_SERVER_URL=https://money.toledano.org
+      - ACTUAL_DATA_DIR=/data
+    volumes:
+      - ./actualbudget_data:/data
+    labels:
+      - "traefik.enable=true"
+      - "traefik.http.routers.actualbudget.rule=Host(`money.toledano.org`)"
+      - "traefik.http.routers.actualbudget.entrypoints=websecure"
+      - "traefik.http.routers.actualbudget.tls=true"
+      - "traefik.http.routers.actualbudget.tls.certresolver=letsencrypt"
+      - "traefik.http.services.actualbudget.loadbalancer.server.port=5006"
+      
+  # -- [[ Servicio 6: Ghost - yo.toledano.org ]] --
+  ghost-yo:
+    image: ghost:latest
+    container_name: ghost-yo
+    restart: unless-stopped
+    networks:
+      - web-proxy
+    env_file:
+      - ./tb-env/.env      
+    environment:
+      url: https://yo.toledano.org
+      NODE_ENV: production
+      database__client: mysql
+      database__connection__host: mariadb
+      database__connection__user: ghost
+      database__connection__password: ${GHOST_DB_PASSWORD}
+      database__connection__database: ghost_yo
+      # --- Configuración Mailgun ---
+      mail__transport: SMTP
+      mail__options__service: Mailgun
+      mail__options__host: smtp.mailgun.org
+      mail__options__port: 465
+      mail__options__auth__user: javier@mail.toledano.org
+      mail__options__auth__pass: ${MAILGUN_PASSWORD} 
+    volumes:
+      - ./ghost_yo_content:/var/lib/ghost/content
+    labels:
+      - "traefik.enable=true"
+      # Router único para yo.toledano
+      - "traefik.http.routers.ghost-yo.rule=Host(`yo.toledano.org`)"
+      - "traefik.http.routers.ghost-yo.entrypoints=websecure"
+      - "traefik.http.routers.ghost-yo.tls=true"
+      - "traefik.http.routers.ghost-yo.tls.certresolver=letsencrypt"
+      - "traefik.http.services.ghost-yo.loadbalancer.server.port=2368"
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"      
+
+
+  # -- [[ Servicio 7: OpenTodo - todo.toledano.org ]] --
+  opentodo:
+    image: ghcr.io/opentodoapp/opentodo:stable
+    container_name: opentodo
+    restart: unless-stopped
+    networks:
+      - web-proxy
+    environment:
+      - OPENTODO_BASE_URL=https://todo.toledano.org
+      - OPENTODO_SETUP_CODE=required
+    volumes:
+      - ./opentodo_data:/data
+    labels:
+      - "traefik.enable=true"
+      - "traefik.http.routers.opentodo.rule=Host(`todo.toledano.org`)"
+      - "traefik.http.routers.opentodo.entrypoints=websecure"
+      - "traefik.http.routers.opentodo.tls=true"
+      - "traefik.http.routers.opentodo.tls.certresolver=letsencrypt"
+      - "traefik.http.services.opentodo.loadbalancer.server.port=8080"
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+
+# --- Definición de la Red ---
+networks:
+  web-proxy:
+    external: true
+
+
+volumes:
+  nextcloud_app:

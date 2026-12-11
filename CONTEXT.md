@@ -1,641 +1,515 @@
-# Contexto de traspaso — Proyecto `sherpa`
+# Contexto de traspaso — sherpa
 
-> **Propósito de este archivo:** permitir que una sesión nueva de Command Code, ya en Ubuntu/WSL, continúe el trabajo sin perder el análisis hecho en Windows. Lee este documento completo antes de tocar archivos.
-
----
-
-## 1. Objetivo
-
-Crear un proyecto Django nuevo llamado **`sherpa`** a partir de la app existente **`pusinex`** del proyecto `cerebro`, renombrando la aplicación a **`cartografia`**. El proyecto debe usar el tema actual de `cerebro` (plantillas base en `src/apps/templates/cerebro`) y quedar preparado para ejecutarse con Docker/Compose en Ubuntu/WSL, incluyendo estáticos y media.
-
-Reglas explícitas del usuario:
-
-- **No borrar ni modificar `pusinex` en `cerebro`.** Solo copiar.
-- La app copiada dentro de `sherpa` debe llamarse **`cartografia`**.
-- En Windows 11 no hay Docker: solo se preparan los archivos. La construcción y ejecución se hará en Ubuntu/WSL.
-- El modelo de dominio **`Pusinex`**, las cadenas `PUSINEX` y los nombres de producto **se conservan**; lo que se renombra es la app (paquete, namespace, carpetas de plantillas/estáticos, permisos y etiqueta de migraciones).
+> **Última actualización:** 2026-12-11
+>
+> Este documento reemplaza el contexto anterior basado en `cerebro`. Describe el estado real de `sherpa`, cómo levantarlo en otro equipo, qué datos contiene, qué se cambió y qué queda pendiente.
 
 ---
 
-## 2. Estado actual
+## 1. Resumen
 
-- Se exploró `cerebro` y se identificaron todas las piezas necesarias.
-- **Todavía no se copió `pusinex` a `sherpa`** (la ejecución del script se detuvo a petición del usuario).
-- Existe un script preparado en Windows: `C:\Users\javier.sanchezt\Projects\_sherpa_setup.py`. No se ejecutó.
-- Este archivo se creó en `sherpa/CONTEXT.md`; la carpeta `sherpa` puede estar vacía salvo por este documento.
-- El proyecto `cerebro` permanece intacto.
+`sherpa` es un proyecto Django + PostGIS para la cartografía electoral de Tlaxcala. Sustituye a la app `pusinex` de `cerebro`; el paquete se llama `apps.cartografia`, pero se conservan nombres de dominio como `Pusinex`, `PUSINEX` y las rutas de media `pusinex/`.
+
+- **URL objetivo de producción:** <https://sgc.tlax.net/>
+- **Servidor local actual:** <http://172.21.104.52:8000/cartografia/> y <http://127.0.0.1:8000/cartografia/>
+- **Contenedores:** `sherpa-db-1` (PostGIS 16-3.4) y `sherpa-web-1` (Gunicorn en `0.0.0.0:8000`).
+- **Repositorio:** rama `master`; el último commit es `b62ca50 Adaptación de modelos para comunidades`.
+- **Importante:** hay cambios sin commit. Antes de moverte a otro equipo haz commit y push, o copia el árbol de trabajo completo.
 
 ---
 
-## 3. Rutas de origen y destino
+## 2. Estado verificado
 
-Origen (solo lectura):
+### Django
 
-```text
-cerebro/
-├── src/
-│   ├── apps/
-│   │   ├── pusinex/                 ← app a copiar
-│   │   ├── templates/
-│   │   │   └── cerebro/             ← tema actual
-│   │   │       ├── base.html
-│   │   │       └── partials/
-│   │   └── static/                  ← CSS, JS e imágenes del tema
-│   └── core/
-│       ├── settings.py              ← referencia de configuración
-│       ├── urls.py                  ← ya usa el prefijo /cartografia/ para pusinex
-│       └── templatetags/
-│           ├── sgc.py               ← tag `active`
-│           └── navbar_tags.py       ← tag `navbar_identity`
-└── requirements.txt
-```
+- `python manage.py check` → **System check identified no issues (0 silenced).**
+- Migraciones de `cartografia`: `0001` a `0015` aplicadas.
+- `django-anymail` 15.3 instalado en la imagen.
+- `core` está en `INSTALLED_APPS` para registrar `core/templatetags/{sgc,navbar_tags}.py`.
 
-Destino recomendado:
+### Base de datos
+
+| Modelo | Registros |
+|---|---:|
+| `Comunidad` | 394 |
+| `Localidad` | 878 |
+| `Manzana` | 25,272 |
+| `Seccion` | 636 |
+| `Municipio` | 60 |
+| `Distrito` | 3 |
+| `DistritoLocal` | 15 |
+| `Entidad` | 1 |
+| `PelnResidualSeccion` (corte 2026-11-30) | 65 |
+
+### Padrón Electoral y Lista Nominal
+
+- Corte cargado: **2026-11-30**.
+- `Entidad.pe = 1,098,608`; `Entidad.ln = 1,089,438`.
+- Manzanas con `id_comunidad = 999`: 6,781; con comunidad real (1–399): 18,491.
+- Localidades con `id_comunidad = 999`: 291; con comunidad real: 587.
+- Residuales: 65 (62 manzanas no encontradas + 3 localidades no encontradas), 33 secciones afectadas.
+- Los totales de entrada, manzanas, localidades y residuales cuadran exactamente con los agregados por sección, municipio, distrito, distrito local y entidad.
+
+### Servidor
+
+- Gunicorn escuchando en `0.0.0.0:8000`.
+- `/` y `/cartografia/` responden **200**.
+- `/cartografia/` incluye una URL de CARTO con API key no vacía y Leaflet.
+- El servidor actual se levantó con `ALLOWED_HOSTS=*` y con `POSTGRES_PASSWORD=sherpa` para usar el volumen local existente.
+
+---
+
+## 3. Estructura
 
 ```text
 sherpa/
 ├── manage.py
 ├── core/
-│   ├── __init__.py
 │   ├── settings.py
 │   ├── urls.py
 │   ├── views.py
 │   ├── wsgi.py
-│   └── templatetags/
-│       ├── __init__.py
-│       ├── sgc.py
-│       └── navbar_tags.py
+│   └── templatetags/{sgc,navbar_tags}.py
 ├── apps/
 │   ├── __init__.py
-│   ├── cartografia/                 ← copia renombrada de pusinex
+│   ├── cartografia/
+│   │   ├── models.py
+│   │   ├── urls.py
+│   │   ├── views.py
+│   │   ├── mge/                  # Importadores MGE
+│   │   ├── management/commands/  # actualizar_mge, actualizar_pe_ln, ...
+│   │   ├── migrations/           # 0001–0015
+│   │   └── templates/cartografia/
 │   ├── templates/
-│   │   ├── cerebro/                 ← tema copiado
-│   │   ├── index.html               ← portada nueva de sherpa
+│   │   ├── cerebro/              # Tema activo
+│   │   ├── index.html
 │   │   ├── login.html
 │   │   └── logout.html
 │   ├── static/
-│   │   ├── css/ine2026.css
-│   │   ├── css/navbar-profile.css
-│   │   ├── js/navbar-profile.js
-│   │   └── img/{logo2026,favicons,logo_ite_32.jpg,fondo_login.jpg}
 │   └── media/
-│       ├── .gitkeep
-│       └── pusinex/{paquetes,vnm2026/cobertura,vnm2026/actualizacion}/.gitkeep
-├── requirements.txt
+├── data/                         # Ignorado por git; datos de entrada
+│   ├── 29/                       # BGD: ENTIDAD, DISTRITO_FEDERAL, ..., localidad/, manzana/
+│   └── pe_lne/                   # XLSX de PE/LN y reporte
+├── docs/
+│   └── infra/docker-compose.yml  # Copia de referencia del compose compartido
+├── AGENTS.md                     # Memoria del proyecto; importa el compose compartido
+├── compose.yaml                  # Stack local de sherpa
 ├── Dockerfile
-├── compose.yaml
+├── entrypoint.sh
+├── requirements.txt
 ├── .env.example
 ├── .dockerignore
-├── .gitignore
-└── entrypoint.sh
+└── .gitignore
 ```
 
-> Nota: `cerebro` usa `BASE_DIR = src/`, por eso allí las apps viven en `src/apps`. En `sherpa` se propone `BASE_DIR` en la raíz del proyecto y las apps en `apps/`. Ajusta `manage.py` y `core/settings.py` a esa estructura.
+`data/` está ignorado por git. En otro equipo hay que copiarlo aparte o restaurar la base de datos.
 
 ---
 
-## 4. Reglas de renombrado aplicadas a la copia
+## 4. Arranque en otro equipo
 
-Renombrar **solo** lo que corresponde a la app:
+### 4.1 Requisitos
 
-| Antes | Después |
-|---|---|
-| Carpeta `apps/pusinex/` | `apps/cartografia/` |
-| `apps.pusinex` (imports) | `apps.cartografia` |
-| `app_name = "pusinex"` | `app_name = "cartografia"` |
-| `class PusinexConfig` | `class CartografiaConfig` |
-| `name = 'apps.pusinex'` | `name = 'apps.cartografia'` |
-| `templates/pusinex/` | `templates/cartografia/` |
-| `'pusinex/...'` en `template_name` / `{% include %}` | `'cartografia/...'` |
-| `static/pusinex/` | `static/cartografia/` |
-| `{% url 'pusinex:...' %}`, `reverse("pusinex:...")`, `pattern_name="pusinex:..."` | `cartografia:...` |
-| `pusinex.add_pusinex`, `pusinex.generate_pusinex_packages`, etc. | `cartografia.*` |
-| Dependencias de migración `("pusinex", ...)` | `("cartografia", ...)` |
-| `apps.get_model("pusinex", ...)` | `apps.get_model("cartografia", ...)` |
+- Docker y Docker Compose.
+- Acceso al socket de Docker (`sudo` o pertenecer al grupo `docker`).
+- No hace falta Python, GDAL ni GEOS en el host: la imagen instala GDAL/GEOS/PROJ.
+- La imagen base es `python:3.13-slim-trixie` porque Debian bookworm traía GDAL 3.6 y Django 6.1 emite el warning `gis.W001`; trixie trae GDAL ≥ 3.9.
 
-**No renombrar:**
+### 4.2 Variables de entorno
 
-- `class Pusinex(models.Model)`
-- `PusinexDetail`, `PusinexSerializer`, `PusinexViewSet`, `PUSINEXForm`
-- Cadenas `PUSINEX`, `pusinex_form.html`, `pusinex_by_year.html`, etc.
-- La carpeta de media `MEDIA_ROOT/pusinex/...` (ver nota en la sección 7).
-- El permiso `generate_pusinex_packages` (solo cambia el prefijo de app: `cartografia.generate_pusinex_packages`).
-
-### Pitfall importante: `apps.py` vs `config.py`
-
-En `cerebro`, `apps/pusinex/apps.py` define `PusinexConfig`, pero `apps/pusinex/config.py` define `CartoConfig` (con `name = 'apps.pusinex'`). `cerebro/src/core/settings.py` referencia `apps.pusinex.config.PusinexConfig`, que **no existe en `config.py`**. Verifica esto al copiar. En `sherpa` deja una sola configuración clara:
-
-```python
-# apps/cartografia/apps.py
-from django.apps import AppConfig
-
-class CartografiaConfig(AppConfig):
-    default_auto_field = "django.db.models.BigAutoField"
-    name = "apps.cartografia"
-```
-
-Y en `INSTALLED_APPS` usa `"apps.cartografia.apps.CartografiaConfig"` (o simplemente `"apps.cartografia"`). Si conservas `config.py`, haz que reexporte `CartografiaConfig` o elimínalo.
-
----
-
-## 5. Tema de `cerebro`
-
-La plantilla base real es:
+El archivo real vive fuera del repositorio:
 
 ```text
-src/apps/templates/cerebro/base.html
+/home/javier/.sherpa_env
 ```
 
-Incluye:
+En producción se usará la misma ruta. **No contiene secretos en el repositorio.**
 
-```django
-{% include 'cerebro/partials/_navbar.html' %}
-{% include 'cerebro/partials/_carrousel.html' %}
-...
-{% include 'cerebro/partials/_footer.html' %}
-```
+Formato observado: mezcla líneas `VAR=valor` y `export VAR=valor`. Eso funciona al hacer `source`, pero **no necesariamente con `docker compose --env-file` ni con `systemd EnvironmentFile`**, que esperan `VAR=valor` sin `export`. Si producción usa systemd, conviene un archivo plano o un wrapper que haga `source`.
 
-### 5.1 Archivos a copiar
+Variables presentes:
 
 ```text
-src/apps/templates/cerebro/base.html
-src/apps/templates/cerebro/partials/_navbar.html
-src/apps/templates/cerebro/partials/_navbar_identity.html
-src/apps/templates/cerebro/partials/_navbar_logout.html
-src/apps/templates/cerebro/partials/_menu.html
-src/apps/templates/cerebro/partials/_footer.html
-src/apps/templates/cerebro/partials/_carrousel.html
-src/apps/templates/cerebro/partials/_back2cart.html
+ALLOWED_HOSTS
+CARTO_BASEMAPS_API_KEY
+CSRF_TRUSTED_ORIGINS
+DEBUG
+DEFAULT_FROM_EMAIL
+MAILGUN_API_KEY
+MAILGUN_SENDER_DOMAIN
+MAILGUN_SMTP_HOST
+MAILGUN_SMTP_PORT
+MAILGUN_USER_NAME
+MAILGUN_USER_PASS
+POSTGRES_DB
+POSTGRES_HOST
+POSTGRES_PASSWORD
+POSTGRES_PORT
+POSTGRES_USER
+SECRET_KEY
 ```
 
-No copies `cerebro/index.html` (es la portada del CMI y apunta a `docs`, KPIs, etc.). Crea una portada propia para `sherpa`.
+### 4.3 Arranque
 
-### 5.2 Dependencias del tema que hay que resolver
-
-`_navbar.html` usa:
-
-```django
-{% load static navbar_tags %}
-{% navbar_identity request.user as identity %}
-```
-
-`_menu.html` usa:
-
-```django
-{% load sgc %}
-{% active request '^/...' as ... %}
-```
-
-Por tanto, copia/crea en `core/templatetags/`:
-
-- `navbar_tags.py` con `navbar_identity`
-- `sgc.py` con `active` (puedes copiar solo ese tag; el resto del archivo de cerebro depende de `core.models.Remesa` y otras apps)
-
-### 5.3 Adaptaciones obligatorias de las partials
-
-Las partials originales enlazan a apps que **no existirán** en `sherpa` (`docs`, `pas`, `ideas`, `cecyrd`, `agenda`, `art141`, `pmml`). Si se copian tal cual, Django lanzará `NoReverseMatch`. Hay que recortarlas:
-
-- **`_navbar.html`**: eliminar el formulario de búsqueda que apunta a `{% url 'docs:buscador' %}`. Conservar marca, menú, identidad y login/logout.
-- **`_menu.html`**: dejar solo:
-  - Portada (`{% url 'index' %}`)
-  - Cartografía (desplegable con `cartografia:index`, `cartografia:vnm2026_cobertura`, `cartografia:vnm2026_actualizacion`, `cartografia:administration`)
-  - El bloque de sesión ya está en `_navbar.html`.
-- **`_footer.html`**: dejar enlaces a Portada, Cartografía, INE y enlaces externos. Eliminar `docs`, `pas`, `ideas`, `cecyrd`, etc.
-- **`_back2cart.html`**: cambiar `{% url 'pusinex:index' %}` por `{% url 'cartografia:index' %}`.
-- **`_carrousel.html`**: se puede conservar tal cual (solo usa `{% static %}` y JavaScript propio).
-
-### 5.4 Plantillas de `cartografia`
-
-La app copiada tiene 25 plantillas. Las activas ya extienden `cerebro/base.html`. Algunas plantillas antiguas o “copia” extienden `base.html` (legacy). Para que `sherpa` use un solo tema:
-
-```django
-{% extends 'base.html' %}      → {% extends 'cerebro/base.html' %}
-{% extends "base.html" %}      → {% extends "cerebro/base.html" %}
-```
-
-También existen `templates/partials/_header.html` y `_styles.html` dentro de la app; consérvalos por si alguna plantilla antigua los incluye.
-
-Plantillas activas relevantes y sus vistas:
-
-| Vista | Plantilla |
-|---|---|
-| `Index` | `cartografia/index.html` |
-| `SeccionDetail` | `cartografia/seccion_detail.html` |
-| `DistritoDetail` | `cartografia/distrito_detail.html` |
-| `MunicipioDetail` | `cartografia/municipio_detail.html` |
-| `DistritoLocalDetail` | `cartografia/distrito_local_detail.html` |
-| `CreatePUSINEX` | `cartografia/pusinex_form.html` |
-| `Administration` | `cartografia/administration.html` |
-| `VNM2026Index` | `cartografia/vnm2026_index.html` |
-| `VNM2026Cobertura` / `Actualizacion` | `cartografia/vnm2026.html` |
-| ZORE/ARE | `cartografia/zore_are_*.html` |
-| `PUSINEXLastUpdate` | `cartografia/pusinex_last_update.html` (extiende `base.html` legacy) |
-
-### 5.5 Estáticos del tema
-
-Copiar desde `cerebro/src/apps/static/`:
-
-```text
-css/ine2026.css
-css/navbar-profile.css
-js/navbar-profile.js
-img/logo2026/LOGO-COLOR-1.png
-img/logo2026/boleta_ine_32.png
-img/favicons/cropped-faviconI_NE_2026-*.png
-img/logo_ite_32.jpg
-img/fondo_login.jpg
-```
-
-La app copiada trae `static/pusinex/zore_are.js`; al renombrar la carpeta queda `static/cartografia/zore_are.js`. Verifica que las plantillas lo referencien como `{% static 'cartografia/zore_are.js' %}`.
-
-Los mapas usan Leaflet desde CDN y `CARTO_BASEMAPS_API_KEY`. No hay assets locales de Leaflet.
-
----
-
-## 6. Configuración Django recomendada (`core/settings.py`)
-
-```python
-BASE_DIR = Path(__file__).resolve().parent.parent
-APPS_DIR = BASE_DIR / "apps"
-
-INSTALLED_APPS = [
-    "django.contrib.admin",
-    "django.contrib.auth",
-    "django.contrib.contenttypes",
-    "django.contrib.sessions",
-    "django.contrib.messages",
-    "django.contrib.staticfiles",
-    "django.contrib.humanize",
-    "django.contrib.gis",
-    "rest_framework",
-    "django_filters",
-    "crispy_forms",
-    "crispy_bootstrap5",
-    "apps.cartografia.apps.CartografiaConfig",
-]
-
-TEMPLATES[0]["DIRS"] = [APPS_DIR / "templates"]
-TEMPLATES[0]["APP_DIRS"] = True
-
-STATIC_URL = "/static/"
-STATICFILES_DIRS = [APPS_DIR / "static"]
-STATIC_ROOT = BASE_DIR / "staticfiles"
-
-MEDIA_ROOT = APPS_DIR / "media"
-MEDIA_URL = "/media/"
-```
-
-Puntos clave:
-
-- `django.contrib.gis` es obligatorio: los modelos usan `MultiPolygonField`, `PointField` y `serialize("geojson", ...)`.
-- `rest_framework` y `django_filters` son necesarios para `viewsets.py` / `serializers.py` (aunque hoy no estén ruteados).
-- `crispy_forms` solo lo usa una plantilla “copia” antigua; puedes incluirlo o eliminar esa plantilla.
-- `DATABASES`: usar `django-environ` con `DATABASE_URL=postgis://usuario:password@db:5432/sherpa`.
-  - En Docker/Ubuntu: PostGIS.
-  - No uses SQLite para esta app si vas a probar geometrías; necesitas SpatiaLite o PostGIS.
-- `LANGUAGE_CODE = "es-mx"`, `TIME_ZONE = "America/Mexico_City"`, `USE_TZ = True`.
-- `LOGIN_REDIRECT_URL = "cartografia:index"`, `LOGIN_URL = "/login/"`, `LOGOUT_REDIRECT_URL = "index"`.
-- `CARTO_BASEMAPS_API_KEY` desde entorno.
-- `DEFAULT_AUTO_FIELD = "django.db.models.AutoField"` o `BigAutoField` (los modelos ya declaran sus PK; mantén coherencia con las migraciones).
-- En Linux/Docker, GDAL/GEOS se encuentran del sistema. **No** copies el bloque de `cerebro` que exige `QGIS_BIN` en Windows. Si hace falta, permite `GDAL_LIBRARY_PATH` y `GEOS_LIBRARY_PATH` por entorno.
-- Caché: `LocMemCache` es suficiente para empezar; no copies la configuración de Redis de `cerebro` salvo que lo agregues a Compose.
-
-### URLs raíz (`core/urls.py`)
-
-```python
-urlpatterns = [
-    path("", Index.as_view(), name="index"),
-    path("login/", LoginView.as_view(template_name="login.html"), name="login"),
-    path("logout/", LogoutView.as_view(), name="logout"),
-    path("admin/", admin.site.urls),
-    path("cartografia/", include("apps.cartografia.urls")),
-] + static(settings.STATIC_URL, document_root=settings.STATIC_ROOT)
-
-urlpatterns += static(settings.MEDIA_URL, document_root=settings.MEDIA_ROOT)
-```
-
-`cerebro` ya monta `pusinex` bajo `/cartografia/`, así que se conserva la URL pública.
-
----
-
-## 7. Media y compatibilidad de datos
-
-`cerebro/src/apps/media/` contiene solo carpetas vacías (`cecyrd`, `docs`, `pas`, `pusinex`), sin archivos. En `sherpa` se preparan:
-
-```text
-apps/media/.gitkeep
-apps/media/pusinex/paquetes/.gitkeep
-apps/media/pusinex/vnm2026/cobertura/.gitkeep
-apps/media/pusinex/vnm2026/actualizacion/.gitkeep
-```
-
-`views.py` usa rutas fijas:
-
-```python
-PACKAGE_DIRECTORY = Path(settings.MEDIA_ROOT) / "pusinex" / "paquetes"
-VNM2026_DIRECTORY = Path(settings.MEDIA_ROOT) / "pusinex" / "vnm2026"
-```
-
-y el `upload_to` del modelo usa `os.path.join("pusinex", "pusinex")`. **Recomendación:** conservar `pusinex` en las rutas de media para no alterar el comportamiento ya probado. Si se decide usar `cartografia`, hay que cambiarlo de forma consistente en `models.py` y `views.py`.
-
-### ¿Reutilizar la base de datos de `cerebro`?
-
-Al cambiar la etiqueta de la app a `cartografia`, Django creará tablas `cartografia_*` y un historial de migraciones nuevo. Si se quisiera apuntar a la BD existente de `cerebro` (tablas `pusinex_*`), habría que:
-
-- mantener `app_label = "pusinex"` en cada modelo, o
-- declarar `db_table = "pusinex_..."` en cada `Meta`, y
-- ajustar las migraciones.
-
-Para un proyecto nuevo se recomienda **base de datos nueva**. Documenta esta decisión antes de migrar.
-
-### Migraciones
-
-Al copiar `migrations/`, hay que renombrar las referencias internas a la app:
-
-```text
-("pusinex", "0001_initial")  →  ("cartografia", "0001_initial")
-apps.get_model("pusinex", ...) → apps.get_model("cartografia", ...)
-```
-
-La carpeta contiene dos migraciones `0008_*` y una `0009_merge_*`; se conservan los nombres. Verifica que `python manage.py makemigrations --check` no detecte cambios después del renombrado.
-
----
-
-## 8. Docker / Ubuntu-WSL
-
-### 8.1 `Dockerfile` (web)
-
-Base recomendada:
-
-```dockerfile
-FROM python:3.11-slim-bookworm
-
-ENV PYTHONDONTWRITEBYTECODE=1 \
-    PYTHONUNBUFFERED=1 \
-    PIP_NO_CACHE_DIR=1
-
-RUN apt-get update && apt-get install -y --no-install-recommends \
-    gcc libpq-dev libgdal-dev gdal-bin libgeos-dev libproj-dev binutils \
-    && rm -rf /var/lib/apt/lists/*
-
-WORKDIR /app
-
-COPY requirements.txt .
-RUN pip install --upgrade pip && pip install -r requirements.txt
-
-COPY src/ .
-
-RUN mkdir -p /app/staticfiles /app/media
-
-EXPOSE 8000
-
-CMD ["gunicorn", "core.wsgi:application", \
-     "--name", "sherpa", "--workers", "3", \
-     "--bind", "0.0.0.0:8000", \
-     "--access-logfile", "-", "--error-logfile", "-"]
-```
-
-> Ajusta `COPY src/ .` según la estructura final. Si `manage.py` queda en la raíz de `sherpa`, usa `COPY . .` con un `.dockerignore` adecuado.
-
-### 8.2 `requirements.txt`
-
-Mínimo probable:
-
-```text
-Django>=5.0,<6.0
-django-environ
-psycopg2-binary
-gunicorn
-whitenoise
-djangorestframework
-django-filter
-openpyxl
-django-crispy-forms
-crispy-bootstrap5
-```
-
-Agrega lo que exija `cerebro` y realmente use la app copiada. `WeasyPrint`, `redis`, `django-redis`, `guardian`, `simple_history`, `tinymce`, `watson` y `compressor` **no** son necesarios para `cartografia` salvo que se incorporen explícitamente.
-
-### 8.3 `compose.yaml`
-
-Servicios:
-
-- `db`: `postgis/postgis:16-3.4` (o `postgis/postgis:16-3.4-alpine`), volumen `sherpa-pgdata`, healthcheck con `pg_isready`.
-- `web`: build local, `env_file: .env.container`, `depends_on: db (service_healthy)`, volúmenes `sherpa-staticfiles:/app/staticfiles` y `sherpa-media:/app/media`, puerto `8000:8000`.
-- Comando de arranque: migrar + `collectstatic` + `gunicorn` (o `entrypoint.sh`).
-- Usa red bridge normal y hostname `db`; evita `network_mode: host`, que da problemas en Docker Desktop/WSL.
-
-Variables para `.env.container`:
-
-```env
-DJANGO_SETTINGS_MODULE=core.settings
-SECRET_KEY=cambia-esto
-DEBUG=False
-ALLOWED_HOSTS=localhost,127.0.0.1
-CSRF_TRUSTED_ORIGINS=http://localhost:8000,http://127.0.0.1:8000
-DATABASE_URL=postgis://sherpa:sherpa@db:5432/sherpa
-CARTO_BASEMAPS_API_KEY=
-```
-
-### 8.4 `entrypoint.sh`
-
-```sh
-#!/bin/sh
-set -e
-
-python manage.py collectstatic --noinput
-
-until python manage.py migrate --noinput; do
-  echo "Base de datos no disponible; reintentando en 3s..."
-  sleep 3
-done
-
-exec gunicorn core.wsgi:application \
-  --name sherpa --workers 3 --bind 0.0.0.0:8000 \
-  --access-logfile - --error-logfile -
-```
-
-Ejecutar como `sh /app/entrypoint.sh` para no depender del bit de ejecución al copiar desde Windows.
-
-### 8.5 Comandos en Ubuntu/WSL
+En el host actual `sudo -E` no conserva el entorno, por eso se usa `sudo bash -c` y se carga el archivo dentro del shell de root:
 
 ```bash
-cd ~/sherpa            # o /mnt/c/Users/javier.sanchezt/Projects/sherpa
-cp .env.example .env.container
-# editar .env.container
-docker compose up --build -d
-docker compose exec web python manage.py createsuperuser
-docker compose logs -f web
+sudo bash -c '
+set -a
+. /home/javier/.sherpa_env
+set +a
+cd /home/javier/Projects/sherpa
+docker compose up -d db web
+'
 ```
 
-Si se trabaja desde `/mnt/c`, el rendimiento de Docker es peor; se recomienda copiar el proyecto dentro del filesystem de WSL (`~/sherpa`).
+Para pruebas locales se usó además:
+
+```bash
+export POSTGRES_PASSWORD=sherpa
+export ALLOWED_HOSTS="*"
+```
+
+La contraseña de PostgreSQL del `.sherpa_env` **no coincide** con la del volumen local actual, que se creó con `sherpa`. En producción habrá que alinear la contraseña o restaurar un volumen coherente.
+
+Comandos básicos:
+
+```bash
+sudo docker compose build
+sudo docker compose up -d db web
+sudo docker compose ps
+sudo docker compose logs -f web
+sudo docker compose stop
+```
+
+### 4.4 Migraciones
+
+```bash
+sudo docker compose run --rm --no-deps web python manage.py migrate
+sudo docker compose run --rm --no-deps web python manage.py check
+```
+
+### 4.5 Traspaso de datos
+
+La opción más simple para conservar todo es mover la base de datos completa:
+
+```bash
+# En el equipo actual
+sudo docker compose exec -T db pg_dump -U sherpa -d sherpa -Fc > sherpa.dump
+
+# En el equipo nuevo, con el stack levantado
+sudo docker compose exec -T db pg_restore -U sherpa -d sherpa --clean --if-exists < sherpa.dump
+```
+
+Si se parte de una base vacía, los datos se cargan con los comandos de la sección 6. Hay que copiar `data/29` y `data/pe_lne` al nuevo equipo, porque `data/` no está en git.
 
 ---
 
-## 9. Checklist para la sesión nueva
+## 5. Variables de entorno
 
-1. [X] Confirmar que `cerebro` está disponible (solo lectura) y localizar `src/apps/pusinex`.
-2. [X] Ejecutar la copia `pusinex` → `sherpa/apps/cartografia` y renombrar carpetas `templates/pusinex` y `static/pusinex`.
-3. [ ] Aplicar las reglas de renombrado de la sección 4.
-4. [ ] Corregir el `extends 'base.html'` legacy → `cerebro/base.html`.
-5. [ ] Corregir `filters.py`: `from control.models import Seccion` → `from .models import Seccion` (o eliminar el archivo si no se usa).
-6. [ ] Crear `manage.py`, `core/{settings,urls,wsgi,views}.py` y `core/templatetags/{sgc,navbar_tags}.py`.
-7. [ ] Copiar el tema (`cerebro/base.html` + partials) y recortar `_navbar`, `_menu`, `_footer`, `_back2cart`.
-8. [ ] Copiar estáticos del tema y crear la estructura de `media/`.
-9. [ ] Crear `requirements.txt`, `Dockerfile`, `compose.yaml`, `entrypoint.sh`, `.env.example`, `.dockerignore`, `.gitignore`.
-10. [ ] Ejecutar `python manage.py check` y `python manage.py makemigrations --check`.
-11. [ ] Construir en Ubuntu: `docker compose up --build`; resolver errores de GDAL/PostGIS si aparecen.
-12. [ ] Crear superusuario y probar `/`, `/login/`, `/cartografia/`, `/cartografia/vnm2026/cobertura/`, `/cartografia/gestion/`.
+### Django
+
+| Variable | Obligatoria | Uso |
+|---|---|---|
+| `SECRET_KEY` | Sí en producción | Firma de sesiones, CSRF y tokens |
+| `DEBUG` | No (`True` por defecto) | Desarrollo/producción |
+| `ALLOWED_HOSTS` | Sí en producción | Hosts/IPs/dominios permitidos |
+| `CSRF_TRUSTED_ORIGINS` | Recomendada | Orígenes confiables para CSRF |
+| `DJANGO_SETTINGS_MODULE` | No | `core.settings`; ya lo fijan `manage.py` y Compose |
+
+### PostgreSQL
+
+| Variable | Valor actual/local |
+|---|---|
+| `POSTGRES_DB` | `sherpa` |
+| `POSTGRES_USER` | `sherpa` |
+| `POSTGRES_PASSWORD` | Diferente entre `.sherpa_env` y el volumen local |
+| `POSTGRES_HOST` | `db` |
+| `POSTGRES_PORT` | `5432` |
+
+### Mailgun
+
+| Variable | Uso |
+|---|---|
+| `MAILGUN_API_KEY` | API key privada |
+| `MAILGUN_SENDER_DOMAIN` | Dominio emisor (`tlax.net`) |
+| `MAILGUN_API_URL` | Opcional; endpoint EU |
+| `MAILGUN_WEBHOOK_SIGNING_KEY` | Opcional; webhooks |
+| `DEFAULT_FROM_EMAIL` | Remitente visible |
+| `SERVER_EMAIL` | Correos de error |
+| `EMAIL_SUBJECT_PREFIX` | Prefijo de asuntos |
+| `EMAIL_TIMEOUT` | Timeout |
+| `MAILGUN_SMTP_HOST` | `smtp.mailgun.org` |
+| `MAILGUN_SMTP_PORT` | `587` |
+| `MAILGUN_USER_NAME` | Usuario SMTP |
+| `MAILGUN_USER_PASS` | Contraseña SMTP |
+
+### Cartografía
+
+| Variable | Uso |
+|---|---|
+| `CARTO_BASEMAPS_API_KEY` | Basemaps de CARTO; se expone al navegador |
+
+### GeoDjango opcionales
+
+| Variable | Uso |
+|---|---|
+| `GEOS_LIBRARY_PATH` | Ruta explícita a GEOS si no se encuentra |
+| `GDAL_LIBRARY_PATH` | Ruta explícita a GDAL si no se encuentra |
+
+En Docker normalmente no se necesitan.
 
 ---
 
-## 10. Apéndice: script de copia/renombrado para Ubuntu
+## 6. Datos y modelos
 
-Guárdalo como `~/sherpa/tools/setup_cartografia.py` (o ejecútalo desde la raíz de `sherpa`). Ajusta `PROJECTS` si `cerebro` no está en `~/Projects`.
+### Modelos principales
+
+- `Entidad`, `Distrito`, `DistritoLocal`, `Municipio`, `Seccion`.
+- `Localidad`: incluye `id_comunidad` (`PositiveIntegerField`) con restricción 1–399/999.
+- `Manzana`: incluye `id_comunidad` (`PositiveIntegerField`) con la misma restricción.
+- `Comunidad`: catálogo.
+  - `id_comunidad` (PK): 1–399 y 999.
+  - `nombre`.
+  - `tipo_eleccion`: choices:
+    - `1` Voto Constitucional
+    - `2` Usos y Costumbres
+    - `3` Sin Comunidad
+- `PelnResidualSeccion`, `ActualizacionMGE`, `CambioMGE`, `Zore`, `Are`, `SeccionAre`.
+
+### Decisión sobre FK a `Comunidad`
+
+`Localidad.id_comunidad` y `Manzana.id_comunidad` son enteros, **no ForeignKey**. Se decidió así por consistencia entre ambos modelos, porque el catálogo es estático y se administra aparte, y para no acoplar el orden de carga. La integridad se refuerza con:
+
+- `CheckConstraint` de rango 1–399/999.
+- Validación de existencia en `Comunidad` en el doctor y en el cargador de manzana.
+
+Si se requiere integridad referencial estricta, se pueden promover ambos campos a FK en una migración futura.
+
+### MGE (`apps.cartografia.mge`)
+
+El pipeline ahora entiende el export plano:
+
+```text
+data/29/ENTIDAD.shp
+data/29/DISTRITO_FEDERAL.shp
+data/29/DISTRITO_LOCAL.shp
+data/29/MUNICIPIO.shp
+data/29/SECCION.shp
+data/29/localidad/localidad.shp
+data/29/manzana/manzana.shp
+```
+
+Alias soportados:
+
+- `distrito_f` → `distrito`.
+- `id_comunid` → `id_comunidad`.
+- `fid` → `id` en localidad.
+
+`revisar_manzana` y la carga de manzana se omiten si la capa no existe. La última actualización completa cargó **25,272 manzanas** con `id_comunidad` válido.
+
+### Comandos de datos
+
+```bash
+# MGE
+sudo docker compose run --rm --no-deps -v "$PWD/data:/app/data" \
+  web python manage.py actualizar_mge /app/data
+
+# PE/LN
+sudo docker compose run --rm --no-deps -v "$PWD/data:/app/data" \
+  web python manage.py actualizar_pe_ln /app/data/pe_lne
+```
+
+El directorio real de PE/LN es `data/pe_lne` (con “e”), no `data/pe_ln`.
+
+### Catálogo `Comunidad`
+
+El catálogo no tiene comando de actualización. Se cargó una sola vez desde:
+
+```text
+data/29/cat_comunidades.csv
+```
+
+Mapeo de `TIPO_ELECCION`:
+
+```text
+0 → 1 Voto Constitucional
+1 → 2 Usos y Costumbres
+3 → 3 Sin Comunidad
+```
+
+Se corrigieron seis nombres que venían con U+FFFD (`�`):
+
+```text
+22  BARRIO DE LA CONCEPCIÓN
+58  PRIMERA SECCIÓN CUAXOMULCO (BARRIO DE ATENCO)
+225 ACOPINALCO DEL PEÑÓN
+316 SAN PEDRO MUÑOZTLA
+331 SAN MIGUEL EL PIÑÓN
+380 DIEGO MUÑOZ CAMARGO
+```
+
+Si se crea una base nueva, hay que volver a cargar el catálogo antes de manzanas. Se puede hacer con un script de una sola vez usando `Comunidad.objects.update_or_create` y el mapeo anterior. No se agregó management command porque el usuario indicó que el catálogo es estático y que los cambios futuros se harían por SQL.
+
+### PE/LN
+
+El comando espera:
+
+- Directorio con archivos `.xlsx`.
+- Nombre con `Corte_YYYY-MM-DD`.
+- Hoja `Padron_lista_corte YYYY-MM-DD`.
+- Encabezado exacto en las primeras 10 filas:
+  `Entidad, Distrito, Municipio, Sección, Localidad, Manzana, Padrón, Lista_nominal`.
+- Valores enteros no negativos.
+- Un mismo corte para todos los archivos.
+
+Es un **snapshot completo**: pone en cero todas las manzanas/localidades y restaura solo las filas presentes. En el corte 2026-11-30 hay 2,646 unidades de la BGD sin fila (2,289 manzanas y 357 localidades), que quedaron en cero. Hay que confirmar si el lote es completo.
+
+Reporte generado:
+
+```text
+data/pe_lne/reporte_pe_ln_2026-11-30_20261211-134634.txt
+```
+
+---
+
+## 7. Correo / Mailgun
+
+La app usa **django-anymail con la API de Mailgun** por defecto:
 
 ```python
-from pathlib import Path
-import re
-import shutil
-
-PROJECTS = Path.home() / "Projects"
-SRC = PROJECTS / "cerebro" / "src"
-DST = PROJECTS / "sherpa"
-
-SRC_APP = SRC / "apps" / "pusinex"
-DST_APP = DST / "apps" / "cartografia"
-
-if DST_APP.exists():
-    shutil.rmtree(DST_APP)
-DST_APP.parent.mkdir(parents=True, exist_ok=True)
-shutil.copytree(
-    SRC_APP,
-    DST_APP,
-    ignore=shutil.ignore_patterns("__pycache__", "*.pyc"),
-)
-
-for base in ("templates", "static"):
-    old = DST_APP / base / "pusinex"
-    new = DST_APP / base / "cartografia"
-    if old.exists():
-        if new.exists():
-            shutil.rmtree(new)
-        old.rename(new)
-
-TEXT_SUFFIXES = {".py", ".html", ".js", ".css", ".txt", ".json", ".md", ".yml", ".yaml"}
-
-
-def rewrite(path: Path) -> bool:
-    text = path.read_text(encoding="utf-8-sig")
-    original = text
-
-    text = re.sub(r"apps\.pusinex", "apps.cartografia", text)
-    text = re.sub(r'(app_name\s*=\s*)(["\'])pusinex\2', r"\1\2cartografia\2", text)
-    text = re.sub(r"class\s+PusinexConfig\b", "class CartografiaConfig", text)
-    text = re.sub(r'(["\'])pusinex/', r"\1cartografia/", text)
-    text = re.sub(r"pusinex:", "cartografia:", text)
-    text = re.sub(
-        r"pusinex\.(add_pusinex|change_pusinex|delete_pusinex|view_pusinex|generate_pusinex_packages)",
-        r"cartografia.\1",
-        text,
-    )
-
-    if path.parent.name == "migrations":
-        text = re.sub(r"([\(\[]\s*)([\"'])pusinex\2(\s*,)", r"\1\2cartografia\2\3", text)
-        text = re.sub(r"(get_model\(\s*)([\"'])pusinex\2", r"\1\2cartografia\2", text)
-
-    if path.suffix.lower() == ".html":
-        text = text.replace("{% extends 'base.html' %}", "{% extends 'cerebro/base.html' %}")
-        text = text.replace('{% extends "base.html" %}', '{% extends "cerebro/base.html" %}')
-
-    if path.name == "filters.py":
-        text = text.replace("from control.models import", "from .models import")
-
-    if text != original:
-        path.write_text(text, encoding="utf-8")
-        return True
-    return False
-
-
-changed = 0
-for path in DST_APP.rglob("*"):
-    if path.is_file() and path.suffix.lower() in TEXT_SUFFIXES:
-        changed += int(rewrite(path))
-
-# Tema
-src_theme = SRC / "apps" / "templates" / "cerebro"
-dst_theme = DST / "apps" / "templates" / "cerebro"
-(dst_theme / "partials").mkdir(parents=True, exist_ok=True)
-shutil.copy2(src_theme / "base.html", dst_theme / "base.html")
-for item in (src_theme / "partials").iterdir():
-    if item.is_file():
-        shutil.copy2(item, dst_theme / "partials" / item.name)
-
-# Estáticos
-src_static = SRC / "apps" / "static"
-dst_static = DST / "apps" / "static"
-for folder in ("css", "js", "img/logo2026", "img/favicons"):
-    src_dir = src_static / folder
-    if src_dir.is_dir():
-        shutil.copytree(src_dir, dst_static / folder, dirs_exist_ok=True)
-for name in ("img/logo_ite_32.jpg", "img/fondo_login.jpg"):
-    src_file = src_static / name
-    if src_file.is_file():
-        dst_file = dst_static / name
-        dst_file.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copy2(src_file, dst_file)
-
-# Media
-media = DST / "apps" / "media"
-for rel in ("", "pusinex/paquetes", "pusinex/vnm2026/cobertura", "pusinex/vnm2026/actualizacion"):
-    folder = media / rel
-    folder.mkdir(parents=True, exist_ok=True)
-    (folder / ".gitkeep").touch()
-
-print(f"Archivos modificados: {changed}")
-
-print("Ocurrencias restantes de 'pusinex' (revisar que sean solo del dominio):")
-pattern = re.compile(r"pusinex", re.IGNORECASE)
-for path in DST_APP.rglob("*"):
-    if not path.is_file() or path.suffix.lower() not in TEXT_SUFFIXES:
-        continue
-    for no, line in enumerate(path.read_text(encoding="utf-8-sig").splitlines(), 1):
-        if pattern.search(line):
-            print(f"{path.relative_to(DST)}:{no}: {line.strip()[:160]}")
+EMAIL_BACKEND = "anymail.backends.mailgun.EmailBackend"
+ANYMAIL = {
+    "MAILGUN_API_KEY": ...,
+    "MAILGUN_SENDER_DOMAIN": ...,
+}
 ```
 
+Variables de remitente:
+
+```text
+DEFAULT_FROM_EMAIL=Equipo Técnico del SGC <sgc@tlax.net>
+MAILGUN_SENDER_DOMAIN=tlax.net
+```
+
+Pruebas realizadas con éxito:
+
+- API a `toledano@proton.me`, `javier.sanchezt@ine.mx`, `hugo.rivas@ine.mx`, `javier@toledano.org`, `jsanchez@vista.aero`, `toledano.mx@gmail.com`.
+- SMTP a `javier.sanchezt@ine.mx` después de corregir el usuario SMTP a `sgc@tlax.net`.
+
+### Importante: CA empresarial
+
+El contenedor no confía por defecto en la CA de **Cloudflare Gateway** que usa la red. Los envíos API fallaron inicialmente con:
+
+```text
+SSLCertVerificationError: self-signed certificate in certificate chain
+```
+
+La prueba se hizo montando el bundle del host:
+
+```text
+-v /etc/ssl/certs/ca-certificates.crt:/tmp/host-ca.crt:ro
+-e REQUESTS_CA_BUNDLE=/tmp/host-ca.crt
+-e SSL_CERT_FILE=/tmp/host-ca.crt
+```
+
+Para producción hay que incorporar esa CA a la imagen (`update-ca-certificates`) o montar el bundle y definir `REQUESTS_CA_BUNDLE`/`SSL_CERT_FILE`. **El `sherpa-web` actual no tiene la CA**, así que un envío desde la app puede fallar aunque la API key sea correcta.
+
+### SMTP
+
+`core/settings.py` actualmente **no mapea** `MAILGUN_SMTP_HOST`, `MAILGUN_SMTP_PORT`, `MAILGUN_USER_NAME` ni `MAILGUN_USER_PASS`. El envío SMTP de prueba se hizo con un `EmailBackend` explícito en un script puntual. Si se quiere que la app use SMTP permanentemente, hay que:
+
+1. Cambiar `EMAIL_BACKEND` a `django.core.mail.backends.smtp.EmailBackend`.
+2. Mapear las variables `MAILGUN_SMTP_*` y `MAILGUN_USER_*` en `settings.py`.
+3. Pasar esas variables en `compose.yaml`.
+4. Usar `EMAIL_USE_TLS=True` para el puerto 587.
+
 ---
 
-## 11. Riesgos y trampas conocidas
+## 8. Mapas / CARTO
 
-- **`NoReverseMatch` por partials del tema**: `_menu.html` y `_footer.html` enlazan a apps inexistentes. Recortarlas es obligatorio.
-- **AppConfig duplicado/incorrecto**: `apps.py` y `config.py` en `pusinex` no coinciden con `settings.py` de `cerebro`. Deja una sola configuración en `sherpa`.
-- **GDAL/GEOS**: sin `libgdal-dev`/`gdal-bin`/`libgeos-dev`, `django.contrib.gis` falla al importar. En Windows, `cerebro` depende de QGIS; en Docker/Linux usa librerías del sistema.
-- **PostGIS**: no uses SQLite para geometrías. El servicio `db` debe ser PostGIS.
-- **Etiqueta de app y tablas**: la app `cartografia` crea tablas `cartografia_*`. Si se pretende reutilizar la BD de `cerebro`, hay que mapear `db_table`/`app_label`.
-- **Migraciones**: renombrar dependencias `("pusinex", ...)` o `migrate` fallará.
-- **Media**: las rutas `MEDIA_ROOT/pusinex/...` están fijas en `views.py` y `models.py`. Cambiarlas solo si se hace de forma consistente.
-- **Plantillas legacy**: `pusinex_last_update.html`, `pusinex_by_year.html`, `seccion_list.html`, `productos.html`, `localidad_detail.html` y las “copia” extienden `base.html`. Se cambiaron a `cerebro/base.html`; algunas usan clases Bootstrap y pueden verse distintas.
-- **`filters.py`**: importa `control.models`, app inexistente. No está ruteado, pero conviene corregirlo.
-- **`zore_are_carga.py`**: importa `management.commands.importar_zores_ares` al cargar el módulo; hay que copiar toda la carpeta `management/commands`.
-- **Estáticos**: `STATIC_URL = "/static/"` (con slash inicial). `cerebro` usa `"assets/"` relativo, lo que puede romper rutas en páginas anidadas.
-- **Windows → Linux**: finales de línea y permisos. El `entrypoint.sh` se invoca con `sh` para evitar problemas de bit ejecutable.
+- `CARTO_BASEMAPS_API_KEY` se lee de entorno y se pasa a las plantillas.
+- La página `/cartografia/` ya incluye una URL de CARTO con key no vacía y Leaflet.
+- La key es visible en el navegador; debe restringirse por dominio/referrer en CARTO.
+- Si los tiles aparecen en blanco, revisar las restricciones de dominio de la key.
 
 ---
 
-## 12. Referencias rápidas del código original
+## 9. UI: navbar y footer
 
-- App: `cerebro/src/apps/pusinex/`
-- Modelos: `models.py` (`Entidad`, `Distrito`, `DistritoLocal`, `Municipio`, `Seccion`, `Pusinex`, `Localidad`, `Manzana`, `PelnResidualSeccion`, `ActualizacionMGE`, `CambioMGE`) y `zore_models.py` (`Zore`, `Are`, `SeccionAre`).
-- Vistas: `views.py`, `zore_are_views.py`, `zore_are_personal.py`, `distrito_local_views.py`, `zore_are_carga.py`.
-- URLs: `urls.py` (`app_name = "pusinex"`).
-- Formulario: `forms.py` (`PUSINEXForm`).
-- API (no ruteada): `serializers.py`, `viewsets.py`, `filters.py`.
-- MGE: `mge/` (lectura de shapefiles con GDAL).
-- Comandos: `management/commands/` (`actualizar_mge`, `actualizar_pe_ln`, `generar_vnm2026`, `importar_zores_ares`).
-- Tema: `cerebro/src/apps/templates/cerebro/base.html` y `partials/`.
-- Ruta pública en `cerebro`: `/cartografia/` → `apps.pusinex.urls`.
+- El menú de la navbar solo deja activos los enlaces de Cartografía:
+  - `/cartografia/`
+  - `/cartografia/vnm2026/cobertura/`
+  - `/cartografia/vnm2026/actualizacion/`
+  - `/cartografia/gestion/`
+- Se desactivaron Portada, Indicadores (CECyRD, Artículo 141), Documentación, Agenda e Ideas.
+- El buscador de documentos (`docs:buscador`) quedó deshabilitado.
+- En el footer se conservaron Portada, Cartografía y enlaces externos; se desactivaron Documentación, Planes de acción, Caja de ideas y CECyRD.
+- Los partials legacy de `apps/cartografia/templates/partials/` están corregidos con URLs namespaced, pero no los incluye la plantilla activa.
+- La navbar no renderizaba porque `core` no estaba en `INSTALLED_APPS`; ya está agregado.
 
 ---
 
-**Siguiente paso:** en la sesión nueva, lee este archivo, verifica las rutas y ejecuta el script del apéndice. Después completa la configuración de `core/`, el tema recortado y los archivos de Docker.
+## 10. Pendientes y advertencias
+
+1. **Commit/push antes de cambiar de equipo.** Hay cambios sin commit; revisa `git status`.
+2. **Agregar `sherpa` al compose compartido** (`docs/infra/docker-compose.yml` es solo una copia de referencia). No se ha modificado. Cuando el usuario lo indique:
+   - Red `web-proxy`.
+   - Traefik con `Host(\`sgc.tlax.net\`)`.
+   - Entrypoint `websecure`, TLS, `certresolver=letsencrypt`.
+   - Puerto interno `8000`.
+   - Variables desde el archivo de entorno.
+3. **Alinear la contraseña de PostgreSQL** del `.sherpa_env` con el volumen de producción. El volumen local usa `sherpa`.
+4. **CA de Cloudflare Gateway** para que el contenedor pueda enviar por Mailgun API/SMTP.
+5. **Catálogo `Comunidad`**: su carga es manual. En una base nueva hay que recrearlo antes de cargar manzanas.
+6. **Bootstrap de Distrito/DistritoLocal**: `actualizar_distrito` y `actualizar_distrito_local` requieren filas preexistentes. En una base nueva, `actualizar_mge` falla en el doctor de sección si no se siembran antes esos modelos. En este equipo se sembraron desde las capas; no hay management command para ello. Documentar/crear un bootstrap si se va a desplegar desde cero.
+7. **Sin pruebas automatizadas.** Solo se ha usado `manage.py check` y verificaciones manuales. Falta suite de tests.
+8. **Plantillas legacy** con URLs sin namespace (`create`, `municipio`, `vnm`, etc.) que no están activas, pero fallarían si se incluyen.
+9. **`data/` no está en git**. Copiar `data/29` y `data/pe_lne` o restaurar el dump de la BD.
+10. **El archivo `.sherpa_env` usa `export`**. `docker compose --env-file` y `systemd EnvironmentFile` pueden no interpretarlo; usar `source` o un archivo plano.
+
+---
+
+## 11. Changelog resumido
+
+### 2026-12-10
+
+- Conversión de `sherpa` a proyecto Django: `manage.py`, `core/`, `apps/__init__.py`, settings, URLs, WSGI y templatetags.
+- Dependencias mínimas: Django, psycopg, DRF, django-filter, openpyxl; después gunicorn y whitenoise.
+- Dockerización: `Dockerfile`, `compose.yaml`, `entrypoint.sh`, `.dockerignore`.
+- `.gitignore`, `README.md`, `.env.example`.
+- `manage.py check` OK.
+- Se eliminó el virtualenv local y se pasó todo a Docker.
+
+### 2026-12-11
+
+- Se instalaron GDAL/GEOS en el host para pruebas y se cambió la imagen a Debian trixie para evitar `gis.W001`.
+- Se cargaron las capas MGE y se adaptó el pipeline al export plano.
+- Migraciones `0013` (Localidad.id_comunidad), `0014` (Comunidad) y `0015` (Manzana.id_comunidad).
+- Catálogo `Comunidad` con 394 registros.
+- Carga de 25,272 manzanas con `id_comunidad` validado.
+- Carga de PE/LN corte 2026-11-30: 23,569 filas, 65 residuales, totales consistentes.
+- Se desactivaron enlaces no cartográficos de navbar/footer.
+- Se agregó `core` a `INSTALLED_APPS` para los templatetags.
+- Mailgun/Anymail configurado; pruebas API y SMTP exitosas.
+- Servidor levantado con la key de CARTO; `/cartografia/` incluye la key.
+- Memoria del proyecto en `AGENTS.md` y copia del compose compartido en `docs/infra/docker-compose.yml`.
+
+---
+
+## 12. Archivos clave
+
+- `core/settings.py` — configuración Django, DB, correo, CARTO, GeoDjango.
+- `compose.yaml` — stack local.
+- `Dockerfile` / `entrypoint.sh` — imagen y arranque.
+- `.env.example` — plantilla de variables.
+- `AGENTS.md` — memoria del proyecto; importa el compose compartido.
+- `docs/infra/docker-compose.yml` — copia de referencia del compose de infraestructura.
+- `apps/cartografia/models.py` — modelos, incluyendo `Comunidad`, `Localidad.id_comunidad`, `Manzana.id_comunidad`.
+- `apps/cartografia/mge/` — importadores MGE.
+- `apps/cartografia/management/commands/actualizar_mge.py` — pipeline MGE.
+- `apps/cartografia/management/commands/actualizar_pe_ln.py` — pipeline PE/LN.
+- `apps/templates/cerebro/` — tema activo.
+- `apps/cartografia/templates/` — plantillas de cartografía.
+- `data/29/` — BGD de entrada.
+- `data/pe_lne/` — XLSX de PE/LN y reporte.

@@ -36,12 +36,12 @@
   </div>
 
   <div class="navbar-end">
-    <form class="cmi-navbar-search" action="{% url 'docs:buscador' %}" method="get" role="search">
-      <label class="input input-bordered flex items-center gap-2">
-        <span class="cmi-sr-only">Buscar documentos</span>
-        <input type="search" name="q" placeholder="Buscar documentos" autocomplete="off">
+    <div class="cmi-navbar-search" aria-disabled="true">
+      <label class="input input-bordered flex items-center gap-2 opacity-50 cursor-not-allowed">
+        <span class="cmi-sr-only">Buscar documentos (no disponible)</span>
+        <input type="search" placeholder="Buscar documentos" autocomplete="off" disabled>
       </label>
-    </form>
+    </div>
     <div class="cmi-desktop-profile">
       {% if identity %}
         <details class="cmi-dropdown" data-navbar-disclosure>

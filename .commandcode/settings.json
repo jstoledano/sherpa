@@ -1,0 +1,9 @@
+{
+  "permissions": {
+    "allow": [
+      "Shell(cd /home/javier/Projects/sherpa && echo '=== data'; find data -maxdepth 2 -type f -printf '%p\\n' | sort | head -40; echo '=== pe_ln'; ls -1 data/pe_lne 2>/dev/null; echo '=== docs/infra'; ls -l docs/infra/ 2>/dev/null; echo '=== env example'; sed -n '1,40p' .env.example)"
+    ],
+    "deny": [],
+    "defaultMode": "default"
+  }
+}

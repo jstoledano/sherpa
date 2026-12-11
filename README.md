@@ -6,6 +6,11 @@ principal es `apps.cartografia`, expuesta bajo el prefijo `/cartografia/`.
 El proyecto usa GeoDjango (`django.contrib.gis`) con PostGIS, por lo que necesita
 las librerías de sistema GDAL, GEOS y PROJ.
 
+> **Estado actual, datos cargados, variables y pendientes:** consulta
+> [CONTEXT.md](CONTEXT.md).
+> La ejecución recomendada es con Docker Compose; las instrucciones de
+> instalación local de abajo son de referencia histórica.
+
 ## Requisitos
 
 - Python 3.12 o superior.
