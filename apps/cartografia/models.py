@@ -264,6 +264,10 @@ class Localidad(models.Model):
         unique=True,
     )
 
+    id_comunidad = models.PositiveIntegerField(
+        help_text="Identificador de comunidad (1-399; 999 = sin comunidad)",
+    )
+
     padron = models.PositiveIntegerField(
         default=0,
         help_text="Padrón Electoral",
@@ -292,6 +296,16 @@ class Localidad(models.Model):
                 ],
                 name="unique_seccion_localidad",
             ),
+            models.CheckConstraint(
+                condition=(
+                    models.Q(id_comunidad=999)
+                    | models.Q(
+                        id_comunidad__gte=1,
+                        id_comunidad__lte=399,
+                    )
+                ),
+                name="localidad_id_comunidad_valido",
+            ),
         ]
 
         ordering = [
@@ -304,6 +318,35 @@ class Localidad(models.Model):
             f"Sec: {self.seccion_id} | "
             f"Loc: {self.localidad:04}"
         )
+
+
+class Comunidad(models.Model):
+    TIPO_ELECCION_CHOICES = (
+        (1, "Voto Constitucional"),
+        (2, "Usos y Costumbres"),
+        (3, "Sin Comunidad"),
+    )
+
+    id_comunidad = models.PositiveIntegerField(primary_key=True)
+    nombre = models.CharField(max_length=150)
+    tipo_eleccion = models.PositiveSmallIntegerField(
+        choices=TIPO_ELECCION_CHOICES,
+        help_text="Tipo de elección de la comunidad",
+    )
+
+    class Meta:
+        verbose_name = "Comunidad"
+        verbose_name_plural = "Comunidades"
+        ordering = ["id_comunidad"]
+        constraints = [
+            models.CheckConstraint(
+                condition=models.Q(tipo_eleccion__in=[1, 2, 3]),
+                name="comunidad_tipo_eleccion_valido",
+            ),
+        ]
+
+    def __str__(self):
+        return f"{self.id_comunidad:03d} {self.nombre}"
 
 
 class PelnResidualSeccion(models.Model):
@@ -385,6 +428,10 @@ class Manzana(models.Model):
     localidad = models.PositiveSmallIntegerField()
     manzana = models.PositiveSmallIntegerField()
 
+    id_comunidad = models.PositiveIntegerField(
+        help_text="Identificador de comunidad (1-399; 999 = sin comunidad)",
+    )
+
     padron = models.PositiveIntegerField(default=0)
     lista_nominal = models.PositiveIntegerField(default=0)
 
@@ -403,6 +450,19 @@ class Manzana(models.Model):
             "localidad",
             "manzana",
         )
+
+        constraints = [
+            models.CheckConstraint(
+                condition=(
+                    models.Q(id_comunidad=999)
+                    | models.Q(
+                        id_comunidad__gte=1,
+                        id_comunidad__lte=399,
+                    )
+                ),
+                name="manzana_id_comunidad_valido",
+            ),
+        ]
 
         ordering = [
             "seccion",

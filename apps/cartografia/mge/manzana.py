@@ -2,9 +2,9 @@ from django.contrib.gis.gdal import DataSource
 from django.contrib.gis.geos import MultiPolygon
 from django.db import transaction
 
-from apps.cartografia.models import Manzana, Seccion
+from apps.cartografia.models import Comunidad, Manzana, Seccion
 
-from .registry import ruta_capa
+from .registry import resolver_campo, ruta_capa
 
 
 def actualizar_manzana(raiz_bged):
@@ -19,6 +19,7 @@ def actualizar_manzana(raiz_bged):
 
     ds = DataSource(str(shape))
     layer = ds[0]
+    campos = set(layer.fields)
 
     # ---------------------------------
     # RESULTADO
@@ -55,6 +56,19 @@ def actualizar_manzana(raiz_bged):
 
     claves_bgd = set()
 
+    comunidades_validas = set(
+        Comunidad.objects.values_list(
+            "id_comunidad",
+            flat=True,
+        )
+    )
+
+    if not comunidades_validas:
+        raise ValueError(
+            "El catálogo de comunidades está vacío; "
+            "no se puede cargar Manzana."
+        )
+
     manzanas_a_crear = []
     manzanas_a_actualizar = []
 
@@ -79,6 +93,36 @@ def actualizar_manzana(raiz_bged):
             manzana_id = int(
                 feature.get("manzana")
             )
+
+            id_comunidad = int(
+                resolver_campo(
+                    feature,
+                    campos,
+                    "manzana",
+                    "id_comunidad",
+                )
+            )
+
+            if id_comunidad != 999 and not 1 <= id_comunidad <= 399:
+                raise ValueError(
+                    f"La manzana "
+                    f"{seccion_id:04}-"
+                    f"{localidad_id:04}-"
+                    f"{manzana_id:04} "
+                    f"tiene id_comunidad inválido: "
+                    f"{id_comunidad}. Valores permitidos: "
+                    "1 a 399 o 999."
+                )
+
+            if id_comunidad not in comunidades_validas:
+                raise ValueError(
+                    f"La manzana "
+                    f"{seccion_id:04}-"
+                    f"{localidad_id:04}-"
+                    f"{manzana_id:04} "
+                    f"tiene id_comunidad {id_comunidad}, "
+                    "que no existe en el catálogo de comunidades."
+                )
 
             clave = (
                 seccion_id,
@@ -131,6 +175,7 @@ def actualizar_manzana(raiz_bged):
                         seccion=seccion,
                         localidad=localidad_id,
                         manzana=manzana_id,
+                        id_comunidad=id_comunidad,
                         geom=geom,
                     )
                 )
@@ -142,6 +187,12 @@ def actualizar_manzana(raiz_bged):
             # MANZANA EXISTENTE
             # ---------------------------------
 
+            cambios = False
+
+            if manzana.id_comunidad != id_comunidad:
+                manzana.id_comunidad = id_comunidad
+                cambios = True
+
             geometria_distinta = (
                 manzana.geom is None
                 or not manzana.geom.equals_exact(
@@ -152,7 +203,9 @@ def actualizar_manzana(raiz_bged):
 
             if geometria_distinta:
                 manzana.geom = geom
+                cambios = True
 
+            if cambios:
                 manzanas_a_actualizar.append(
                     manzana
                 )
@@ -178,7 +231,7 @@ def actualizar_manzana(raiz_bged):
         if manzanas_a_actualizar:
             Manzana.objects.bulk_update(
                 manzanas_a_actualizar,
-                ["geom"],
+                ["geom", "id_comunidad"],
                 batch_size=1000,
             )
 

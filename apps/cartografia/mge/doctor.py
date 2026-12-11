@@ -1,16 +1,35 @@
 from django.contrib.gis.gdal import DataSource
 
 from apps.cartografia.models import (
+    Comunidad,
     Distrito,
     DistritoLocal,
     Municipio,
 )
 
 from .registry import (
+    CAMPOS_ALTERNATIVOS,
     CAPAS,
     ENTIDAD_INE,
+    resolver_campo,
     ruta_capa,
 )
+
+
+def _campos_faltantes(capa, campos):
+    requeridos = CAPAS[capa]["campos_obligatorios"]
+    faltantes = set()
+
+    for requerido in requeridos:
+        opciones = CAMPOS_ALTERNATIVOS.get(capa, {}).get(
+            requerido,
+            (requerido,),
+        )
+
+        if not any(opcion in campos for opcion in opciones):
+            faltantes.add(requerido)
+
+    return faltantes
 
 def revisar_entidad(raiz_bged):
     resultado = {
@@ -85,8 +104,7 @@ def revisar_entidad(raiz_bged):
         )
 
     campos = set(layer.fields)
-    requeridos = CAPAS["entidad"]["campos_obligatorios"]
-    faltantes = requeridos - campos
+    faltantes = _campos_faltantes("entidad", campos)
 
     resultado["comprobaciones"].append(
         {
@@ -247,8 +265,7 @@ def revisar_distrito(raiz_bged):
         )
 
     campos = set(layer.fields)
-    requeridos = CAPAS["distrito"]["campos_obligatorios"]
-    faltantes = requeridos - campos
+    faltantes = _campos_faltantes("distrito", campos)
 
     resultado["comprobaciones"].append(
         {
@@ -284,7 +301,14 @@ def revisar_distrito(raiz_bged):
 
     for feature in layer:
         entidad = int(feature.get("entidad"))
-        distrito = int(feature.get("distrito"))
+        distrito = int(
+            resolver_campo(
+                feature,
+                campos,
+                "distrito",
+                "distrito",
+            )
+        )
 
         distritos.add(distrito)
 
@@ -404,11 +428,7 @@ def revisar_distrito_local(raiz_bged):
         )
 
     campos = set(layer.fields)
-    requeridos = CAPAS[
-        "distrito_local"
-    ]["campos_obligatorios"]
-
-    faltantes = requeridos - campos
+    faltantes = _campos_faltantes("distrito_local", campos)
 
     resultado["comprobaciones"].append(
         {
@@ -582,12 +602,7 @@ def revisar_municipio(raiz_bged):
         )
 
     campos = set(layer.fields)
-
-    requeridos = CAPAS[
-        "municipio"
-    ]["campos_obligatorios"]
-
-    faltantes = requeridos - campos
+    faltantes = _campos_faltantes("municipio", campos)
 
     resultado["comprobaciones"].append(
         {
@@ -767,14 +782,7 @@ def revisar_seccion(raiz_bged):
     )
 
     campos = set(layer.fields)
-
-    requeridos = CAPAS[
-        "seccion"
-    ]["campos_obligatorios"]
-
-    faltantes = (
-        requeridos - campos
-    )
+    faltantes = _campos_faltantes("seccion", campos)
 
     resultado[
         "comprobaciones"
@@ -826,7 +834,12 @@ def revisar_seccion(raiz_bged):
         )
 
         distrito = int(
-            feature.get("distrito")
+            resolver_campo(
+                feature,
+                campos,
+                "seccion",
+                "distrito",
+            )
         )
 
         distrito_local = int(
@@ -1033,7 +1046,10 @@ def revisar_localidad(raiz_bged):
         "localidad"
     ]["campos_obligatorios"]
 
-    faltantes = requeridos - campos
+    faltantes = _campos_faltantes(
+        "localidad",
+        campos,
+    )
 
     resultado["comprobaciones"].append(
         {
@@ -1110,6 +1126,8 @@ def revisar_localidad(raiz_bged):
     secciones_inexistentes = set()
     entidades_invalidas = set()
     geometrias_invalidas = 0
+    id_comunidad_faltantes = 0
+    id_comunidad_invalidos = 0
 
     for feature in layer:
         entidad = int(
@@ -1123,6 +1141,24 @@ def revisar_localidad(raiz_bged):
         localidad_id = int(
             feature.get("localidad")
         )
+
+        valor_comunidad = resolver_campo(
+            feature,
+            campos,
+            "localidad",
+            "id_comunidad",
+        )
+
+        try:
+            id_comunidad = int(valor_comunidad)
+        except (TypeError, ValueError):
+            id_comunidad_faltantes += 1
+        else:
+            if (
+                id_comunidad != 999
+                and not 1 <= id_comunidad <= 399
+            ):
+                id_comunidad_invalidos += 1
 
         clave = (
             seccion_id,
@@ -1225,6 +1261,28 @@ def revisar_localidad(raiz_bged):
 
     resultado["comprobaciones"].append(
         {
+            "prueba": "id_comunidad válido",
+            "ok": (
+                id_comunidad_faltantes == 0
+                and id_comunidad_invalidos == 0
+            ),
+            "detalle": {
+                "faltantes": id_comunidad_faltantes,
+                "fuera_de_rango": id_comunidad_invalidos,
+            },
+        }
+    )
+
+    if id_comunidad_faltantes or id_comunidad_invalidos:
+        resultado["apto"] = False
+        resultado["errores"].append(
+            "Hay localidades sin id_comunidad "
+            "o con valores fuera de 1-399/999: "
+            f"{id_comunidad_faltantes + id_comunidad_invalidos}."
+        )
+
+    resultado["comprobaciones"].append(
+        {
             "prueba": "Geometrías Point válidas",
             "ok": geometrias_invalidas == 0,
             "detalle": geometrias_invalidas,
@@ -1253,6 +1311,17 @@ def revisar_manzana(raiz_bged):
         raiz_bged,
         "manzana",
     )
+
+    if not shape.exists():
+        resultado["omitida"] = True
+        resultado["comprobaciones"].append(
+            {
+                "prueba": "Capa disponible",
+                "ok": True,
+                "detalle": "No se encontró la capa de manzana; se omite.",
+            }
+        )
+        return resultado
 
     base = shape.with_suffix("")
 
@@ -1334,12 +1403,7 @@ def revisar_manzana(raiz_bged):
     # ---------------------------------
 
     campos = set(layer.fields)
-
-    requeridos = CAPAS[
-        "manzana"
-    ]["campos_obligatorios"]
-
-    faltantes = requeridos - campos
+    faltantes = _campos_faltantes("manzana", campos)
 
     resultado["comprobaciones"].append(
         {
@@ -1420,6 +1484,15 @@ def revisar_manzana(raiz_bged):
     duplicadas = set()
     secciones_inexistentes = set()
     geometrias_invalidas = 0
+    id_comunidad_faltantes = 0
+    id_comunidad_invalidos = 0
+    id_comunidad_fuera_catalogo = 0
+    comunidades_validas = set(
+        Comunidad.objects.values_list(
+            "id_comunidad",
+            flat=True,
+        )
+    )
 
     for feature in layer:
         seccion_id = int(
@@ -1433,6 +1506,28 @@ def revisar_manzana(raiz_bged):
         manzana = int(
             feature.get("manzana")
         )
+
+        valor_comunidad = resolver_campo(
+            feature,
+            campos,
+            "manzana",
+            "id_comunidad",
+        )
+
+        try:
+            id_comunidad = int(valor_comunidad)
+        except (TypeError, ValueError):
+            id_comunidad_faltantes += 1
+        else:
+            if (
+                id_comunidad != 999
+                and not 1 <= id_comunidad <= 399
+            ):
+                id_comunidad_invalidos += 1
+            elif (
+                id_comunidad not in comunidades_validas
+            ):
+                id_comunidad_fuera_catalogo += 1
 
         clave = (
             seccion_id,
@@ -1502,6 +1597,59 @@ def revisar_manzana(raiz_bged):
         resultado["errores"].append(
             "Hay manzanas asociadas a "
             "secciones inexistentes en seccion.shp."
+        )
+
+    # ---------------------------------
+    # ID DE COMUNIDAD
+    # ---------------------------------
+
+    resultado["comprobaciones"].append(
+        {
+            "prueba": "id_comunidad válido",
+            "ok": (
+                id_comunidad_faltantes == 0
+                and id_comunidad_invalidos == 0
+            ),
+            "detalle": {
+                "faltantes": id_comunidad_faltantes,
+                "fuera_de_rango": id_comunidad_invalidos,
+            },
+        }
+    )
+
+    if id_comunidad_faltantes or id_comunidad_invalidos:
+        resultado["apto"] = False
+        resultado["errores"].append(
+            "Hay manzanas sin id_comunidad "
+            "o con valores fuera de 1-399/999: "
+            f"{id_comunidad_faltantes + id_comunidad_invalidos}."
+        )
+
+    resultado["comprobaciones"].append(
+        {
+            "prueba": "id_comunidad en catálogo",
+            "ok": (
+                bool(comunidades_validas)
+                and id_comunidad_fuera_catalogo == 0
+            ),
+            "detalle": (
+                "OK"
+                if comunidades_validas
+                else "El catálogo de comunidades está vacío."
+            ),
+        }
+    )
+
+    if not comunidades_validas:
+        resultado["apto"] = False
+        resultado["errores"].append(
+            "El catálogo de comunidades está vacío."
+        )
+    elif id_comunidad_fuera_catalogo:
+        resultado["apto"] = False
+        resultado["errores"].append(
+            f"Hay {id_comunidad_fuera_catalogo} manzanas "
+            "con id_comunidad ausente del catálogo."
         )
 
     # ---------------------------------

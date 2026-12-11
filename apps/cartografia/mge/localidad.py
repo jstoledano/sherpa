@@ -3,7 +3,7 @@ from django.db import transaction
 
 from apps.cartografia.models import Localidad, Seccion
 
-from .registry import ruta_capa
+from .registry import resolver_campo, ruta_capa
 
 
 def actualizar_localidad(raiz_bged):
@@ -18,6 +18,7 @@ def actualizar_localidad(raiz_bged):
 
     ds = DataSource(str(shape))
     layer = ds[0]
+    campos = set(layer.fields)
 
     # ---------------------------------
     # RESULTADO
@@ -119,8 +120,32 @@ def actualizar_localidad(raiz_bged):
             )
 
             id_bgd = int(
-                feature.get("id")
+                resolver_campo(
+                    feature,
+                    campos,
+                    "localidad",
+                    "id",
+                )
             )
+
+            id_comunidad = int(
+                resolver_campo(
+                    feature,
+                    campos,
+                    "localidad",
+                    "id_comunidad",
+                )
+            )
+
+            if id_comunidad != 999 and not 1 <= id_comunidad <= 399:
+                raise ValueError(
+                    f"La localidad "
+                    f"{seccion_id:04}-"
+                    f"{localidad_id:04} "
+                    f"tiene id_comunidad inválido: "
+                    f"{id_comunidad}. Valores permitidos: "
+                    "1 a 399 o 999."
+                )
 
             # ---------------------------------
             # GEOMETRÍA
@@ -148,6 +173,7 @@ def actualizar_localidad(raiz_bged):
                         status=status,
                         control=control,
                         id_bgd=id_bgd,
+                        id_comunidad=id_comunidad,
                         geom=geom,
                     )
                 )
@@ -183,6 +209,10 @@ def actualizar_localidad(raiz_bged):
 
             if localidad.id_bgd != id_bgd:
                 localidad.id_bgd = id_bgd
+                cambios = True
+
+            if localidad.id_comunidad != id_comunidad:
+                localidad.id_comunidad = id_comunidad
                 cambios = True
 
             geometria_distinta = (
@@ -229,6 +259,7 @@ def actualizar_localidad(raiz_bged):
                     "status",
                     "control",
                     "id_bgd",
+                    "id_comunidad",
                     "geom",
                 ],
                 batch_size=1000,

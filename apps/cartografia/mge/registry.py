@@ -78,6 +78,7 @@ CAPAS = {
             "status",
             "control",
             "id",
+            "id_comunidad",
         },
         "campos_opcionales": set(),
     },
@@ -92,6 +93,7 @@ CAPAS = {
             "localidad",
             "manzana",
             "distrito_l",
+            "id_comunidad",
         },
         "campos_opcionales": {
             "status",
@@ -103,6 +105,45 @@ CAPAS = {
         },
     },
 }
+
+
+CAMPOS_ALTERNATIVOS = {
+    "distrito": {
+        "distrito": ("distrito", "distrito_f"),
+    },
+    "seccion": {
+        "distrito": ("distrito", "distrito_f"),
+    },
+    "localidad": {
+        "id": ("id", "fid"),
+        "id_comunidad": ("id_comunidad", "id_comunid"),
+    },
+    "manzana": {
+        "id_comunidad": ("id_comunidad", "id_comunid"),
+        "distrito": ("distrito", "distrito_f"),
+    },
+}
+
+
+CANDIDATOS_PLANOS = {
+    "entidad": ("ENTIDAD.shp",),
+    "distrito": ("DISTRITO_FEDERAL.shp", "DISTRITO.shp"),
+    "distrito_local": ("DISTRITO_LOCAL.shp",),
+    "municipio": ("MUNICIPIO.shp",),
+    "manzana": (
+        "MANZANA.shp",
+        "MANZANAS.shp",
+        "manzana_comunidades.shp",
+        "manzana/manzana_comunidades.shp",
+    ),
+}
+
+
+def resolver_campo(feature, campos, capa, nombre):
+    for candidato in CAMPOS_ALTERNATIVOS.get(capa, {}).get(nombre, (nombre,)):
+        if candidato in campos:
+            return feature.get(candidato)
+    return None
 
 
 def _ruta_seccion(raiz_entidad):
@@ -137,6 +178,11 @@ def _ruta_seccion(raiz_entidad):
             )
 
     if not candidatos:
+        plano = raiz_entidad / "SECCION.shp"
+
+        if plano.exists():
+            return plano
+
         raise FileNotFoundError(
             "No se encontró un directorio de sección "
             "válido. Se esperaba 'seccion' o "
@@ -152,6 +198,20 @@ def _ruta_seccion(raiz_entidad):
     return carpeta / "seccion.shp"
 
 
+def _ruta_localidad(raiz_entidad):
+    candidatos = (
+        raiz_entidad / "localidad" / "localidad.shp",
+        raiz_entidad / "localidad_comunidades.shp",
+        raiz_entidad / "localidad" / "localidad_comunidades.shp",
+    )
+
+    for candidato in candidatos:
+        if candidato.exists():
+            return candidato
+
+    return candidatos[0]
+
+
 def ruta_capa(raiz_bged, capa):
     raiz = Path(raiz_bged)
 
@@ -165,10 +225,26 @@ def ruta_capa(raiz_bged, capa):
             raiz_entidad
         )
 
+    if capa == "localidad":
+        return _ruta_localidad(
+            raiz_entidad
+        )
+
     config = CAPAS[capa]
 
-    return (
+    ruta = (
         raiz_entidad
         / config["carpeta"]
         / config["archivo"]
     )
+
+    if ruta.exists():
+        return ruta
+
+    for nombre in CANDIDATOS_PLANOS.get(capa, ()):
+        candidato = raiz_entidad / nombre
+
+        if candidato.exists():
+            return candidato
+
+    return ruta

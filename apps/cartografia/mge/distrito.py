@@ -8,7 +8,7 @@ from apps.cartografia.models import (
     Entidad,
 )
 
-from .registry import ruta_capa
+from .registry import resolver_campo, ruta_capa
 from .utils import geometria_cambio_informativo
 
 
@@ -27,6 +27,7 @@ def actualizar_distrito(
 
     ds = DataSource(str(shape))
     layer = ds[0]
+    campos = set(layer.fields)
 
     # ---------------------------------
     # RESULTADO DE LA ACTUALIZACIÓN
@@ -55,7 +56,12 @@ def actualizar_distrito(
             )
 
             distrito_id = int(
-                feature.get("distrito")
+                resolver_campo(
+                    feature,
+                    campos,
+                    "distrito",
+                    "distrito",
+                )
             )
 
             entidad = Entidad.objects.get(

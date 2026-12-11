@@ -11,7 +11,7 @@ from apps.cartografia.models import (
     Seccion,
 )
 
-from .registry import ruta_capa
+from .registry import resolver_campo, ruta_capa
 from .utils import (
     geometria_cambio_informativo,
 )
@@ -28,6 +28,7 @@ def actualizar_seccion(
 
     ds = DataSource(str(shape))
     layer = ds[0]
+    campos = set(layer.fields)
 
     resultado = {
         "insertados": 0,
@@ -48,7 +49,12 @@ def actualizar_seccion(
             )
 
             distrito_id = int(
-                feature.get("distrito")
+                resolver_campo(
+                    feature,
+                    campos,
+                    "seccion",
+                    "distrito",
+                )
             )
 
             distrito_local_id = int(

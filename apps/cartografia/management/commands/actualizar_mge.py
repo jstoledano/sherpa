@@ -37,6 +37,7 @@ from apps.cartografia.mge.localidad import (
 from apps.cartografia.mge.manzana import (
     actualizar_manzana,
 )
+from apps.cartografia.mge.registry import ruta_capa
 from apps.cartografia.models import ActualizacionMGE
 
 
@@ -331,16 +332,29 @@ class Command(BaseCommand):
                 "Actualizando Manzana..."
             )
 
-            resultados["manzana"] = (
-                actualizar_manzana(ruta)
-            )
-
-            self.stdout.write(
-                self.style.SUCCESS(
-                    "Manzana actualizada "
-                    "correctamente."
+            if ruta_capa(ruta, "manzana").exists():
+                resultados["manzana"] = (
+                    actualizar_manzana(ruta)
                 )
-            )
+
+                self.stdout.write(
+                    self.style.SUCCESS(
+                        "Manzana actualizada "
+                        "correctamente."
+                    )
+                )
+            else:
+                self.stdout.write(
+                    self.style.WARNING(
+                        "Capa Manzana no disponible; "
+                        "se omite."
+                    )
+                )
+
+                resultados["manzana"] = {
+                    "omitida": True,
+                    "motivo": "Capa no disponible",
+                }
 
             # ---------------------------------
             # FINALIZAR EJECUCIÓN
@@ -475,6 +489,12 @@ class Command(BaseCommand):
             self.stdout.write(
                 self.style.NOTICE(nombre)
             )
+
+            if resultado.get("omitida"):
+                self.stdout.write(
+                    "  Omitida: capa no disponible"
+                )
+                continue
 
             insertados = resultado.get(
                 "insertados",
