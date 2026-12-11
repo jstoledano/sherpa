@@ -8,6 +8,7 @@ build/
 dist/
 *.egg-info/
 .eggs/
+data/
 
 # Entornos virtuales
 .venv/
