@@ -1,0 +1,138 @@
+{% extends 'cerebro/base.html' %}
+{% load static humanize %}
+
+{% block title %}Listados diferenciados{% endblock %}
+
+{% block content %}
+<section class="space-y-8">
+
+  <div class="text-sm breadcrumbs text-base-content/60 font-medium">
+    <ul>
+      <li><a href="{% url 'cartografia:index' %}" class="hover:text-primary transition-colors">Entidad (Tlaxcala)</a></li>
+      <li><a href="{% url 'cartografia:comunidades' %}" class="hover:text-primary transition-colors">Comunidades</a></li>
+      <li class="text-base-content/80">Listados diferenciados</li>
+    </ul>
+  </div>
+
+  <header class="rounded-3xl border border-base-300 bg-base-100 p-8 shadow-sm">
+    <div class="flex flex-col gap-4 md:flex-row md:items-end md:justify-between">
+      <div>
+        <p class="text-xs font-bold uppercase tracking-widest" style="color: var(--ine-beige);">Presidencias de comunidad</p>
+        <h1 class="mt-1 text-3xl font-extrabold tracking-tight text-base-content md:text-4xl">
+          Secciones con listados diferenciados
+        </h1>
+        <p class="mt-2 max-w-3xl text-sm font-medium text-base-content/65">
+          Secciones con dos a cuatro grupos comunitarios distintos y al menos una comunidad con voto constitucional. Cada comunidad constitucional puede requerir una boleta propia.
+        </p>
+      </div>
+      <a href="{% url 'cartografia:comunidades' %}" class="btn btn-ghost btn-sm">← Comunidades</a>
+    </div>
+  </header>
+
+  <div class="alert bg-base-200/70 border-base-300 text-sm">
+    <span>
+      El criterio reproduce la consulta histórica: cuenta los pares únicos <strong>(sección, comunidad)</strong> de manzanas y localidades, incluye <strong>999</strong> como grupo y exige al menos una comunidad de tipo constitucional. Los usos y costumbres y las unidades sin comunidad se identifican por separado porque no reciben boleta constitucional de otra comunidad.
+    </span>
+  </div>
+
+  <form method="get" class="rounded-2xl border border-base-300 bg-base-100 p-4 shadow-sm">
+    <div class="grid gap-3 md:grid-cols-2 xl:grid-cols-5">
+      <label class="form-control">
+        <span class="label-text text-xs font-bold uppercase tracking-wide mb-1">Distrito</span>
+        <select name="distrito" class="select select-bordered select-sm w-full">
+          <option value="">Todos</option>
+          {% for item in distritos %}
+            <option value="{{ item.distrito }}" {% if distrito == item.distrito %}selected{% endif %}>{{ item.distrito|stringformat:"02d" }}</option>
+          {% endfor %}
+        </select>
+      </label>
+      <label class="form-control">
+        <span class="label-text text-xs font-bold uppercase tracking-wide mb-1">Municipio</span>
+        <select name="municipio" class="select select-bordered select-sm w-full">
+          <option value="">Todos</option>
+          {% for item in municipios %}
+            <option value="{{ item.municipio }}" {% if municipio == item.municipio %}selected{% endif %}>{{ item.municipio|stringformat:"03d" }} {{ item.nombre }}</option>
+          {% endfor %}
+        </select>
+      </label>
+      <label class="form-control">
+        <span class="label-text text-xs font-bold uppercase tracking-wide mb-1">Sección</span>
+        <input type="number" name="seccion" value="{{ seccion|default_if_none:'' }}" placeholder="0192" class="input input-bordered input-sm w-full" />
+      </label>
+      <label class="form-control">
+        <span class="label-text text-xs font-bold uppercase tracking-wide mb-1">Composición</span>
+        <select name="composicion" class="select select-bordered select-sm w-full">
+          <option value="todos" {% if composicion == "todos" %}selected{% endif %}>Todos los diferenciados</option>
+          <option value="multiples" {% if composicion == "multiples" %}selected{% endif %}>Dos o más constitucionales</option>
+          <option value="con_uyc" {% if composicion == "con_uyc" %}selected{% endif %}>Con usos y costumbres</option>
+          <option value="con_999" {% if composicion == "con_999" %}selected{% endif %}>Con unidades sin comunidad</option>
+          <option value="mas_de_cuatro" {% if composicion == "mas_de_cuatro" %}selected{% endif %}>Más de cuatro grupos</option>
+        </select>
+      </label>
+      <div class="flex items-end gap-2">
+        <button type="submit" class="btn btn-primary btn-sm">Aplicar</button>
+        <a href="{% url 'cartografia:comunidades_listados' %}" class="btn btn-ghost btn-sm">Limpiar</a>
+      </div>
+    </div>
+    <div class="mt-3 text-xs text-base-content/60">
+      {{ total|intcomma }} sección(es) coinciden con los filtros.
+    </div>
+  </form>
+
+  <div class="rounded-2xl border border-base-300 bg-base-100 shadow-sm overflow-hidden">
+    <div class="overflow-x-auto">
+      <table class="table table-sm w-full">
+        <thead class="bg-base-200/50 text-base-content/80 text-xs font-bold uppercase tracking-wider">
+          <tr>
+            <th class="text-right">#</th>
+            <th>Distrito</th>
+            <th>Municipio</th>
+            <th>Sección</th>
+            <th class="text-right">Grupos</th>
+            <th class="text-right">Constitucionales</th>
+            <th class="text-right">Usos y costumbres</th>
+            <th>Sin comunidad</th>
+            <th class="text-right">LN</th>
+            <th class="text-right">Residual LN</th>
+          </tr>
+        </thead>
+        <tbody class="divide-y divide-base-200">
+          {% for fila in filas %}
+            <tr class="hover:bg-base-200/30 {% if fila.constitucionales_multiples %}bg-warning/5{% endif %}">
+              <td class="text-right text-xs text-base-content/60">{{ forloop.counter }}</td>
+              <td>{{ fila.seccion.distrito|stringformat:"02d" }}</td>
+              <td>{{ fila.seccion.municipio|stringformat:"03d" }} {{ fila.seccion.municipio_nombre }}</td>
+              <td class="font-mono font-semibold">
+                <a href="{% url 'cartografia:seccion' fila.seccion.id %}?comunidades=1" class="link link-primary">{{ fila.seccion.id|stringformat:"04d" }}</a>
+              </td>
+              <td class="text-right">{{ fila.grupos }}</td>
+              <td class="text-right">
+                <span class="badge badge-primary badge-sm">{{ fila.constitucionales_count }}</span>
+              </td>
+              <td class="text-right">
+                <span class="badge badge-secondary badge-sm">{{ fila.usos_count }}</span>
+              </td>
+              <td>
+                {% if fila.sin_comunidad %}
+                  <span class="badge badge-ghost badge-sm">Sí (999)</span>
+                {% else %}
+                  <span class="text-xs text-base-content/50">—</span>
+                {% endif %}
+              </td>
+              <td class="text-right">{{ fila.ln|intcomma }}</td>
+              <td class="text-right">{{ fila.residual_ln|intcomma }}</td>
+            </tr>
+          {% empty %}
+            <tr>
+              <td colspan="10" class="py-10 text-center text-sm text-base-content/60">
+                No hay secciones que coincidan con los filtros.
+              </td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+</section>
+{% endblock %}

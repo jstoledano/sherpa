@@ -241,6 +241,83 @@
 
 <div id="pusinex-zore-are-seccion" class="mt-6" aria-live="polite"></div>
 
+<section id="comunidades-resumen" class="mt-6">
+  <div class="card bg-base-100 card-border border-base-200">
+    <div class="card-body gap-4">
+      <div class="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <h2 class="card-title text-lg">Comunidades</h2>
+          <p class="text-sm text-base-content/60">
+            Distribución territorial de las manzanas y localidades de la sección por comunidad.
+          </p>
+        </div>
+        {% if requiere_listados %}
+          <a href="{% url 'cartografia:comunidades_listados' %}?seccion={{ seccion.seccion }}" class="badge badge-warning badge-lg gap-1">
+            Requiere listados diferenciados
+          </a>
+        {% endif %}
+      </div>
+
+      {% if resumen_comunidades %}
+        <div class="overflow-x-auto">
+          <table class="table table-sm w-full">
+            <thead class="bg-base-200/50 text-base-content/80 text-xs font-bold uppercase tracking-wider">
+              <tr>
+                <th>ID</th>
+                <th>Comunidad</th>
+                <th>Tipo de elección</th>
+                <th class="text-right">Manzanas</th>
+                <th class="text-right">Localidades</th>
+                <th class="text-right">PE</th>
+                <th class="text-right">LN</th>
+              </tr>
+            </thead>
+            <tbody class="divide-y divide-base-200">
+              {% for comunidad in resumen_comunidades.comunidades %}
+                <tr class="{% if comunidad.es_sin_comunidad %}bg-base-200/40{% endif %}">
+                  <td class="font-mono text-xs">{{ comunidad.id_comunidad|stringformat:"03d" }}</td>
+                  <td class="font-semibold">
+                    {% if comunidad.es_sin_comunidad %}
+                      {{ comunidad.nombre }}
+                    {% else %}
+                      <a href="{% url 'cartografia:comunidad' comunidad.id_comunidad %}" class="link link-primary">{{ comunidad.nombre }}</a>
+                    {% endif %}
+                  </td>
+                  <td>
+                    {% if comunidad.tipo_eleccion == 1 %}
+                      <span class="badge badge-primary badge-sm">{{ comunidad.tipo_display }}</span>
+                    {% elif comunidad.tipo_eleccion == 2 %}
+                      <span class="badge badge-secondary badge-sm">{{ comunidad.tipo_display }}</span>
+                    {% else %}
+                      <span class="badge badge-ghost badge-sm">{{ comunidad.tipo_display }}</span>
+                    {% endif %}
+                  </td>
+                  <td class="text-right">{{ comunidad.manzanas|intcomma }}</td>
+                  <td class="text-right">{{ comunidad.localidades|intcomma }}</td>
+                  <td class="text-right">{{ comunidad.pe|intcomma }}</td>
+                  <td class="text-right">{{ comunidad.ln|intcomma }}</td>
+                </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+
+        <div class="flex flex-wrap gap-x-5 gap-y-1 text-xs text-base-content/60">
+          <span>PE sección <strong class="text-base-content">{{ resumen_comunidades.pe|intcomma }}</strong></span>
+          <span>Atribuible a comunidades <strong class="text-base-content">{{ resumen_comunidades.pe_comunidades|intcomma }}</strong></span>
+          <span>Sin comunidad <strong class="text-base-content">{{ resumen_comunidades.pe_sin_comunidad|intcomma }}</strong></span>
+          <span>Residual <strong class="text-base-content">{{ resumen_comunidades.residual_pe|intcomma }}</strong></span>
+          <span>LN sección <strong class="text-base-content">{{ resumen_comunidades.ln|intcomma }}</strong></span>
+        </div>
+      {% else %}
+        <div class="text-sm text-base-content/60">
+          No hay manzanas ni localidades registradas para esta sección.
+        </div>
+      {% endif %}
+    </div>
+  </div>
+</section>
+
 {% if seccion.localidades.exists %}
 
 <div class="w-full">
@@ -292,20 +369,49 @@
     class="rounded-b-box border border-t-0 border-base-300 bg-base-100 p-6"
   >
 
-    <div class="mb-5">
-      <h2 class="text-xl font-bold">
-        Localidades Puntuales
-      </h2>
+    <div class="mb-5 flex flex-wrap items-end justify-between gap-3">
+      <div>
+        <h2 class="text-xl font-bold">
+          Localidades Puntuales
+        </h2>
 
-      <p class="mt-1 text-sm text-base-content/60">
-        Localidades con representación cartográfica puntual dentro de la sección.
-      </p>
+        <p class="mt-1 text-sm text-base-content/60">
+          Agrupadas por la comunidad asignada. Cada localidad pertenece a una comunidad identificada o a 999 (sin comunidad).
+        </p>
+      </div>
+      <span class="badge badge-outline">{{ grupos_localidades|length }} comunidad(es)</span>
     </div>
 
+    {% for grupo in grupos_localidades %}
+    <section class="mb-8">
+      <header class="flex flex-wrap items-start justify-between gap-3 border-b border-base-200 pb-3">
+        <div class="flex flex-wrap items-center gap-2">
+          <span class="badge badge-neutral font-mono">{{ grupo.comunidad.id_comunidad|stringformat:"03d" }}</span>
+          <h3 class="text-lg font-bold">{{ grupo.comunidad.nombre }}</h3>
+          {% if grupo.comunidad.tipo_eleccion == 1 %}
+            <span class="badge badge-primary badge-sm">{{ grupo.comunidad.tipo_display }}</span>
+          {% elif grupo.comunidad.tipo_eleccion == 2 %}
+            <span class="badge badge-secondary badge-sm">{{ grupo.comunidad.tipo_display }}</span>
+          {% else %}
+            <span class="badge badge-ghost badge-sm">{{ grupo.comunidad.tipo_display }}</span>
+          {% endif %}
+          {% if grupo.comunidad.es_sin_comunidad %}
+            <span class="text-xs text-base-content/60">Sin elección constitucional de presidencia de comunidad</span>
+          {% endif %}
+        </div>
+        <div class="flex flex-wrap items-center gap-3 text-xs text-base-content/60">
+          <span>{{ grupo.total }} localidad(es)</span>
+          <span>PE <strong class="text-base-content">{{ grupo.padron|intcomma }}</strong></span>
+          <span>LN <strong class="text-base-content">{{ grupo.lista_nominal|intcomma }}</strong></span>
+          {% if not grupo.comunidad.es_sin_comunidad %}
+            <a href="{% url 'cartografia:comunidad' grupo.comunidad.id_comunidad %}" class="link link-primary font-semibold">Expediente</a>
+          {% endif %}
+        </div>
+      </header>
 
-    <div class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
+      <div class="mt-4 grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
 
-      {% for item in localidades_puntuales %}
+        {% for item in grupo.localidades %}
 
       <div
         class="rounded-xl border border-base-200 bg-base-100 p-4 transition-colors hover:bg-base-200/30"
@@ -324,6 +430,13 @@
 
             <div class="font-semibold leading-tight">
               {{ item.localidad.nombre }}
+            </div>
+
+            <div class="mt-1 text-xs text-base-content/70">
+              Comunidad
+              <strong class="font-mono">{{ grupo.comunidad.id_comunidad|stringformat:"03d" }}</strong>
+              · {{ grupo.comunidad.nombre }}
+              · {{ grupo.comunidad.tipo_display }}
             </div>
 
             <div
@@ -435,9 +548,14 @@
 
       </div>
 
-      {% endfor %}
-
-    </div>
+        {% endfor %}
+      </div>
+    </section>
+    {% empty %}
+      <div class="alert bg-base-200/70 border-base-300 text-sm">
+        No hay localidades puntuales registradas en esta sección.
+      </div>
+    {% endfor %}
 
   </div>
 
@@ -549,6 +667,7 @@
 {% block scripts %}
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
 <script src="{% static 'cartografia/zore_are.js' %}"></script>
+<script src="{% static 'cartografia/comunidades.js' %}?v=20261213-comunidades"></script>
 <script>
   document.addEventListener("DOMContentLoaded", function() {
       const map = L.map('map', { doubleClickZoom: false });
@@ -621,12 +740,25 @@ L.tileLayer(
           "Sección Actual": capaSeccion,
           "Municipio": capaMunicipio
       };
-            window.PusinexZoreAre.mount({
+
+      const capaComunidades = L.layerGroup();
+      overlayMaps["Comunidades"] = capaComunidades;
+
+      window.PusinexZoreAre.mount({
         map: map, overlays: overlayMaps,
         endpoint: "{% url 'cartografia:zore_are_api' %}",
         nivel: "seccion", pk: "{{ seccion.pk }}",
         card: "pusinex-zore-are-seccion"
       });
+
+      window.Comunidades.mountSeccion({
+        map: map,
+        overlay: capaComunidades,
+        url: "{{ comunidad_seccion_datos_url }}",
+        autoEnable: new URLSearchParams(window.location.search).get("comunidades") === "1",
+        resumenId: "comunidades-resumen"
+      });
+
       L.control.layers(null, overlayMaps, { collapsed: false }).addTo(map);
 
       // Centrar el mapa directamente en la sección

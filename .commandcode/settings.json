@@ -1,7 +1,8 @@
 {
   "permissions": {
     "allow": [
-      "Shell(cd /home/javier/Projects/sherpa && echo '=== data'; find data -maxdepth 2 -type f -printf '%p\\n' | sort | head -40; echo '=== pe_ln'; ls -1 data/pe_lne 2>/dev/null; echo '=== docs/infra'; ls -l docs/infra/ 2>/dev/null; echo '=== env example'; sed -n '1,40p' .env.example)"
+      "Shell(cd /home/javier/Projects/sherpa && echo '=== data'; find data -maxdepth 2 -type f -printf '%p\\n' | sort | head -40; echo '=== pe_ln'; ls -1 data/pe_lne 2>/dev/null; echo '=== docs/infra'; ls -l docs/infra/ 2>/dev/null; echo '=== env example'; sed -n '1,40p' .env.example)",
+      "Shell(sudo -u javier bash -c 'set -a; . /home/javier/.sherpa_env; set +a; cd /home/javier/Projects/sherpa && docker compose run -T --rm -v \"$PWD:/app\" web python manage.py validar_comunidades')"
     ],
     "deny": [],
     "defaultMode": "default"

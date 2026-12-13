@@ -1,46 +1,288 @@
 # Sherpa
 
-Proyecto Django de cartografía electoral para el estado de Tlaxcala. La aplicación
-principal es `apps.cartografia`, expuesta bajo el prefijo `/cartografia/`.
+Proyecto Django + GeoDjango para la cartografía electoral del estado de Tlaxcala.
+La aplicación principal es `apps.cartografia`, expuesta bajo el prefijo
+`/cartografia/`. Usa PostGIS para los datos geográficos, por lo que necesita las
+librerías GDAL, GEOS y PROJ.
 
-El proyecto usa GeoDjango (`django.contrib.gis`) con PostGIS, por lo que necesita
-las librerías de sistema GDAL, GEOS y PROJ.
+- **URL objetivo de producción:** <https://sgc.tlax.net/>
+- **Despliegue actual:** Docker Compose (servicios `db` y `web`).
+- **Estado de datos, pendientes y traspaso:** consulta [CONTEXT.md](CONTEXT.md).
 
-> **Estado actual, datos cargados, variables y pendientes:** consulta
-> [CONTEXT.md](CONTEXT.md).
-> La ejecución recomendada es con Docker Compose; las instrucciones de
-> instalación local de abajo son de referencia histórica.
+## Estado actual
+
+- Rama `master`; el proyecto tiene las migraciones `0001`–`0015`, que se aplican
+  solas al arrancar el contenedor.
+- `web` ejecuta Gunicorn en `0.0.0.0:8000`; `db` es PostGIS 16-3.4.
+- `entrypoint.sh` corre `collectstatic`, aplica migraciones y arranca Gunicorn en
+  cada `up`, así que no hay que lanzar esos pasos a mano.
+- Los datos viven en el volumen `sherpa-pgdata`; la media en `sherpa-media`.
+- El correo usa `django-anymail` con la **API de Mailgun**.
+- La cartografía usa los basemaps de CARTO con `CARTO_BASEMAPS_API_KEY`.
+- `data/` está ignorado por git y **no forma parte de la imagen**; para cargar
+  datos hay que montarlo (ver [Datos](#datos)).
+
+Rutas principales:
+
+```text
+/                                        Portada
+/cartografia/                            Cartografía
+/cartografia/vnm2026/                    VNM 2026
+/cartografia/vnm2026/cobertura/          Cobertura
+/cartografia/vnm2026/actualizacion/      Actualización
+/cartografia/gestion/                    Gestión
+/admin/                                  Administración Django
+/login/  /logout/                        Sesión
+```
 
 ## Requisitos
 
-- Python 3.12 o superior.
-- PostgreSQL con la extensión PostGIS.
-- GDAL, GEOS y PROJ instalados en el sistema.
-- Las dependencias de Python de `requirements.txt`.
+Para el camino recomendado (Docker) solo necesitas:
 
-## Instalación de GDAL, GEOS y PROJ
+- Docker con el plugin Compose v2.
+- Acceso al socket de Docker (`sudo` o pertenecer al grupo `docker`).
+- El archivo `.env` con las variables (ver [Variables de entorno](#variables-de-entorno)).
 
-GeoDjango carga estas librerías de forma dinámica. Sin ellas `manage.py` no
-arranca, aunque las dependencias de Python estén instaladas.
+La imagen `python:3.13-slim-trixie` instala GDAL, GEOS y PROJ, así que **no hace
+falta instalar nada de eso en el host**. La instalación local sin Docker es
+opcional y está al final.
 
-### Ubuntu / Debian (incluye WSL)
+## Variables de entorno
+
+`core/settings.py` lee las variables directamente de `os.environ`; **Django no
+lee archivos `.env` por sí mismo**. Quien las inyecta es Docker Compose.
+
+### Dónde colocarlas
+
+La forma recomendada es un archivo `.env` en la raíz del proyecto, junto a
+`compose.yaml`:
+
+```bash
+cp .env.example .env
+$EDITOR .env
+```
+
+Docker Compose lee automáticamente `./.env` desde el directorio donde ejecutas
+`docker compose` y sustituye los valores `${VAR}` de `compose.yaml`. El archivo
+está en `.gitignore` y en `.dockerignore`, así que nunca se versiona ni entra a la
+imagen. Si ya existe el volumen `sherpa-pgdata`, `POSTGRES_PASSWORD` debe
+coincidir con la contraseña con la que se inicializó ese volumen (el volumen
+local actual usa `sherpa`); de lo contrario `web` no podrá conectar.
+
+Formato del archivo:
+
+- Una variable por línea con `VAR=valor`.
+- **Sin `export`**, sin espacios alrededor del `=`.
+- Los valores con espacios van entre comillas: `DEFAULT_FROM_EMAIL="Sherpa <postmaster@tlax.net>"`.
+- Los comentarios con `#` sí se permiten.
+
+Si prefieres mantener el archivo fuera del repositorio, pásalo con `--env-file`:
+
+```bash
+docker compose --env-file /ruta/externa/sherpa.env up -d
+```
+
+`--env-file` y `systemd` (`EnvironmentFile=`) esperan el mismo formato plano
+`VAR=valor`; un archivo con `export` delante puede fallar. Si solo puedes usar
+`source`, exporta el entorno antes de invocar Compose:
+
+```bash
+set -a
+. /ruta/externa/sherpa.env
+set +a
+docker compose up -d
+```
+
+### Variables
+
+**Django**
+
+| Variable | Obligatoria en producción | Valor por defecto | Uso |
+|---|---|---|---|
+| `SECRET_KEY` | Sí | Clave insegura de desarrollo | Firma de sesiones, CSRF y tokens |
+| `DEBUG` | Sí (`False`) | `True` | `False` en producción |
+| `ALLOWED_HOSTS` | Sí | `localhost,127.0.0.1` | Lista separada por comas |
+| `CSRF_TRUSTED_ORIGINS` | Sí | Vacío | Lista con esquema, p. ej. `https://sgc.tlax.net` |
+| `DJANGO_SETTINGS_MODULE` | No | `core.settings` | Ya lo fijan `manage.py` y Compose |
+
+**PostgreSQL / PostGIS**
+
+| Variable | Valor por defecto | Uso |
+|---|---|---|
+| `POSTGRES_DB` | `sherpa` | Nombre de la base |
+| `POSTGRES_USER` | `sherpa` | Usuario |
+| `POSTGRES_PASSWORD` | `sherpa` | Contraseña; debe coincidir con el volumen |
+| `POSTGRES_HOST` | `localhost` (`db` en Compose) | Host |
+| `POSTGRES_PORT` | `5432` | Puerto |
+
+**Correo (Mailgun vía django-anymail API)**
+
+| Variable | Valor por defecto | Uso |
+|---|---|---|
+| `MAILGUN_API_KEY` | Vacío | API key privada; sin ella no se envían correos |
+| `MAILGUN_SENDER_DOMAIN` | `tlax.net` | Dominio emisor |
+| `MAILGUN_API_URL` | `https://api.mailgun.net/v3` en `.env.example` | Endpoint; EU usa `https://api.eu.mailgun.net/v3` |
+| `MAILGUN_WEBHOOK_SIGNING_KEY` | Vacío | Opcional, webhooks |
+| `EMAIL_BACKEND` | `anymail.backends.mailgun.EmailBackend` | Backend de correo |
+| `DEFAULT_FROM_EMAIL` | `Sherpa <postmaster@tlax.net>` | Remitente visible |
+| `SERVER_EMAIL` | `postmaster@tlax.net` | Correos de error |
+| `EMAIL_SUBJECT_PREFIX` | `[Sherpa] ` | Prefijo de asuntos |
+| `EMAIL_TIMEOUT` | `30` | Timeout en segundos |
+
+`core/settings.py` **no** mapea variables SMTP (`MAILGUN_SMTP_*`,
+`MAILGUN_USER_*`); el envío activo es por API. Para usar SMTP hay que cambiar
+`EMAIL_BACKEND` y añadir el mapeo en `settings.py`.
+
+**Cartografía**
+
+| Variable | Valor por defecto | Uso |
+|---|---|---|
+| `CARTO_BASEMAPS_API_KEY` | Vacío | Basemaps; se expone al navegador, restringir por dominio en CARTO |
+
+**GeoDjango (opcionales, solo instalación local)**
+
+| Variable | Uso |
+|---|---|
+| `GDAL_LIBRARY_PATH` | Ruta explícita a GDAL si no se encuentra |
+| `GEOS_LIBRARY_PATH` | Ruta explícita a GEOS si no se encuentra |
+
+En Docker no se necesitan: la imagen las encuentra en el sistema.
+
+## Puesta en marcha con Docker
+
+```bash
+cp .env.example .env     # y edita los valores reales
+docker compose build
+docker compose up -d
+docker compose ps
+```
+
+En el primer `up`, `entrypoint.sh` espera a que `db` esté sana, aplica
+migraciones y arranca Gunicorn. La aplicación queda en:
+
+- <http://127.0.0.1:8000/>
+- <http://127.0.0.1:8000/cartografia/>
+
+Verifica y crea el superusuario:
+
+```bash
+docker compose exec web python manage.py check
+docker compose exec web python manage.py createsuperuser
+```
+
+Comandos de operación:
+
+```bash
+docker compose logs -f web       # logs de la aplicación
+docker compose stop              # detener sin borrar datos
+docker compose down              # detener y borrar contenedores (conserva volúmenes)
+docker compose down -v           # ¡borra también los volúmenes y los datos!
+```
+
+Si el usuario no pertenece al grupo `docker`, usa `sudo docker compose ...` o
+añádelo con `sudo usermod -aG docker "$USER"` y vuelve a iniciar sesión.
+
+## Datos
+
+`data/` no está en git ni en la imagen (`.dockerignore` lo excluye). Hay dos
+caminos para tener datos: restaurar un respaldo o cargarlos desde las fuentes.
+
+### Restaurar un respaldo (recomendado para mover el proyecto)
+
+```bash
+# En el equipo de origen
+docker compose exec -T db pg_dump -U sherpa -d sherpa -Fc > sherpa.dump
+
+# En el equipo nuevo, con el stack levantado
+docker compose exec -T db pg_restore -U sherpa -d sherpa --clean --if-exists < sherpa.dump
+```
+
+### Cargar desde las fuentes
+
+Hay que copiar `data/29/` (BGD) y `data/pe_lne/` (XLSX de PE/LN) al proyecto.
+Como no están en la imagen, se montan al ejecutar el comando:
+
+```bash
+# Capas MGE
+docker compose run --rm -v "$PWD/data:/app/data" \
+  web python manage.py actualizar_mge /app/data
+
+# Padrón Electoral y Lista Nominal (snapshot completo del corte)
+docker compose run --rm -v "$PWD/data:/app/data" \
+  web python manage.py actualizar_pe_ln /app/data/pe_lne
+```
+
+Consideraciones:
+
+- El catálogo `Comunidad` no tiene comando de actualización; se cargó una vez
+  desde `data/29/cat_comunidades.csv` con `update_or_create`. En una base nueva
+  hay que recrearlo **antes** de cargar manzanas.
+- `actualizar_distrito` y `actualizar_distrito_local` requieren filas
+  preexistentes. En una base vacía, `actualizar_mge` falla si antes no se
+  siembran `Distrito` y `DistritoLocal`.
+- El directorio de PE/LN es `data/pe_lne` (con “e”).
+- Los detalles del corte cargado y sus residuales están en [CONTEXT.md](CONTEXT.md).
+
+### Otros comandos
+
+```bash
+# Genera los ZIP distritales de Cobertura y Actualización VNM 2026 (van a media)
+docker compose exec web python manage.py generar_vnm2026
+
+# Carga CSV de ZORE/ARE (ejemplo, requiere montar el archivo; admite --simular)
+docker compose run --rm -v "$PWD/data:/app/data" \
+  web python manage.py importar_zores_ares /app/data/zore_are.csv
+```
+
+## Producción (`sgc.tlax.net`)
+
+El `compose.yaml` de este repositorio es solo para el stack local y no publica
+TLS. En producción, `sherpa` debe añadirse al compose compartido de la
+infraestructura (`docs/infra/docker-compose.yml` es una copia de referencia; **no
+se ha modificado**). Cuando se haga, las claves son:
+
+- Red `web-proxy`.
+- Traefik con `Host(\`sgc.tlax.net\`)`, entrypoint `websecure`,
+  `tls=true` y `certresolver=letsencrypt`.
+- Puerto interno `8000`.
+- Variables desde el archivo de entorno de producción.
+
+Antes de exponerlo, ajusta al menos:
+
+```dotenv
+DEBUG=False
+SECRET_KEY=<clave larga y aleatoria>
+ALLOWED_HOSTS=sgc.tlax.net
+CSRF_TRUSTED_ORIGINS=https://sgc.tlax.net
+```
+
+Pendientes conocidos de producción:
+
+- **CA empresarial:** el contenedor no confía en la CA de Cloudflare Gateway de
+  la red, por lo que los envíos de Mailgun pueden fallar con
+  `SSLCertVerificationError`. Hay que incorporar la CA a la imagen
+  (`update-ca-certificates`) o montar el bundle y definir
+  `REQUESTS_CA_BUNDLE`/`SSL_CERT_FILE`.
+- **Contraseña de PostgreSQL:** alinear la del entorno con el volumen que se use.
+
+## Instalación local sin Docker (opcional)
+
+Sirve para desarrollo o diagnóstico. Requiere Python 3.13 (o 3.12+),
+PostgreSQL con PostGIS y las librerías GDAL, GEOS y PROJ.
+
+### GDAL, GEOS y PROJ
+
+GeoDjango carga estas librerías de forma dinámica; sin ellas `manage.py` no
+arranca aunque las dependencias de Python estén instaladas.
+
+**Ubuntu / Debian (incluye WSL)**
 
 ```bash
 sudo apt update
-sudo apt install -y \
-    gdal-bin \
-    libgdal-dev \
-    libgeos-dev \
-    libproj-dev \
-    libpq-dev
+sudo apt install -y gdal-bin libgdal-dev libgeos-dev libproj-dev libpq-dev
 ```
 
-`gdal-bin` aporta herramientas de diagnóstico y `libgdal-dev` / `libgeos-dev`
-los encabezados y librerías compartidas. En un despliegue que no vaya a compilar
-paquetes nativos, las librerías de ejecución `libgdal38` y `libgeos-c1t64`
-(el nombre cambia según la versión de Ubuntu) son suficientes.
-
-Verifica la instalación:
+Verifica:
 
 ```bash
 gdalinfo --version
@@ -48,43 +290,26 @@ geos-config --version
 ldconfig -p | grep -Ei 'gdal|geos'
 ```
 
-Si Django no encuentra las librerías, define sus rutas explícitamente:
+Si Django no las encuentra, exporta las rutas (`core/settings.py` las respeta):
 
 ```bash
 export GDAL_LIBRARY_PATH="$(ldconfig -p | awk '/libgdal\.so/{print $NF; exit}')"
 export GEOS_LIBRARY_PATH="$(ldconfig -p | awk '/libgeos_c\.so/{print $NF; exit}')"
 ```
 
-`core/settings.py` respeta las variables `GDAL_LIBRARY_PATH` y
-`GEOS_LIBRARY_PATH` cuando están definidas.
-
-### macOS
+**macOS**
 
 ```bash
 brew install gdal geos proj postgresql@16 postgis
-```
-
-Si es necesario, apunta Django a las librerías de Homebrew:
-
-```bash
 export GDAL_LIBRARY_PATH="$(brew --prefix gdal)/lib/libgdal.dylib"
 export GEOS_LIBRARY_PATH="$(brew --prefix geos)/lib/libgeos_c.dylib"
 ```
 
-### Windows
+**Windows:** instala con [OSGeo4W](https://trac.osgeo.org/osgeo4w/) o
+conda-forge y define `GDAL_LIBRARY_PATH` / `GEOS_LIBRARY_PATH` apuntando a las
+DLL.
 
-Instala GDAL/GEOS con [OSGeo4W](https://trac.osgeo.org/osgeo4w/) o con
-conda-forge (`conda install -c conda-forge gdal geos proj`). Después define las
-rutas a las DLL:
-
-```powershell
-$env:GDAL_LIBRARY_PATH = "C:\OSGeo4W\bin\gdal.dll"
-$env:GEOS_LIBRARY_PATH = "C:\OSGeo4W\bin\geos_c.dll"
-```
-
-## Base de datos PostGIS
-
-Instala PostgreSQL y PostGIS y crea la base de datos:
+### Base de datos
 
 ```bash
 sudo apt install -y postgresql postgis
@@ -93,7 +318,7 @@ sudo -u postgres createdb -O sherpa sherpa
 sudo -u postgres psql -d sherpa -c "CREATE EXTENSION IF NOT EXISTS postgis;"
 ```
 
-## Puesta en marcha
+### Entorno y arranque
 
 ```bash
 python3 -m venv .venv
@@ -102,22 +327,24 @@ pip install --upgrade pip
 pip install -r requirements.txt
 ```
 
-Define las variables de entorno necesarias (los valores mostrados son los
-predeterminados de desarrollo):
+Sin Docker, las variables se exportan en la shell (Django no lee `.env`):
 
 ```bash
 export SECRET_KEY="cambia-esto-en-produccion"
 export DEBUG="True"
 export ALLOWED_HOSTS="localhost,127.0.0.1"
+export CSRF_TRUSTED_ORIGINS="http://localhost:8000,http://127.0.0.1:8000"
 export POSTGRES_DB="sherpa"
 export POSTGRES_USER="sherpa"
 export POSTGRES_PASSWORD="sherpa"
 export POSTGRES_HOST="localhost"
 export POSTGRES_PORT="5432"
 export CARTO_BASEMAPS_API_KEY=""
+export MAILGUN_API_KEY=""
+export MAILGUN_SENDER_DOMAIN="tlax.net"
 ```
 
-Comprueba la configuración, aplica migraciones y arranca el servidor:
+Y luego:
 
 ```bash
 python manage.py check
@@ -126,43 +353,36 @@ python manage.py createsuperuser
 python manage.py runserver
 ```
 
-La portada queda en <http://127.0.0.1:8000/> y la cartografía en
-<http://127.0.0.1:8000/cartografia/>.
-
-## Docker
-
-La imagen instala GDAL, GEOS y PROJ desde Debian, por lo que no hace falta
-instalarlos en el host. Solo se necesita Docker con Compose.
-
-```bash
-cp .env.example .env
-docker compose build
-docker compose up -d
-docker compose exec web python manage.py check
-docker compose exec web python manage.py createsuperuser
-```
-
-La aplicación queda disponible en <http://127.0.0.1:8000/>.
-
-Para ejecutar un comando puntual sin levantar la base de datos:
-
-```bash
-docker compose run --rm --no-deps web python manage.py check
-```
-
-Si el usuario no pertenece al grupo `docker`, usa `sudo docker compose ...` o
-añádelo con `sudo usermod -aG docker "$USER"` y vuelve a iniciar sesión.
-
 ## Estructura
 
 ```text
 sherpa/
 ├── manage.py
-├── core/                  # Configuración y URLs del proyecto
+├── core/                  # Settings, URLs, WSGI, templatetags
 ├── apps/
-│   ├── cartografia/       # Aplicación principal
-│   ├── templates/         # Plantillas base y portada
+│   ├── cartografia/       # App principal: modelos, vistas, mge/, comandos
+│   ├── templates/         # Tema activo (cerebro), portada, login, logout
 │   ├── static/            # CSS, JS e imágenes
-│   └── media/             # Archivos subidos (PUSINEX y VNM 2026)
-└── requirements.txt
+│   └── media/             # Archivos subidos (volumen sherpa-media)
+├── data/                  # Ignorado por git; no existe si no se copia
+├── docs/infra/            # Copia del compose compartido de infraestructura
+├── compose.yaml           # Stack local (db + web)
+├── Dockerfile
+├── entrypoint.sh          # collectstatic + migrate + gunicorn
+├── requirements.txt
+├── .env.example           # Plantilla de variables
+├── AGENTS.md              # Memoria del proyecto
+└── CONTEXT.md             # Traspaso, datos y pendientes
 ```
+
+## Solución de problemas
+
+- **`web` no conecta con `db`:** revisa que `POSTGRES_PASSWORD` coincida con la
+  del volumen existente y que `db` esté `healthy` (`docker compose ps`).
+- **Tiles en blanco en el mapa:** la key de CARTO puede tener restricciones de
+  dominio/referrer.
+- **No se envían correos:** falta `MAILGUN_API_KEY`, el dominio emisor no está
+  verificado o el contenedor no confía en la CA de la red.
+- **`manage.py` falla al arrancar en local:** faltan GDAL/GEOS/PROJ o sus rutas.
+- **Los cambios de código no aparecen:** la imagen se construye con el código
+  dentro; usa `docker compose up -d --build` tras modificar archivos.

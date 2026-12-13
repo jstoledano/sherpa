@@ -2,6 +2,7 @@ import csv
 import os
 import json
 import zipfile
+from collections import defaultdict
 from datetime import datetime
 from io import StringIO
 from pathlib import Path
@@ -21,13 +22,31 @@ from django.views.generic import CreateView, DetailView, ListView, TemplateView
 from django.utils import timezone
 
 from .forms import PUSINEXForm
-from .models import Entidad, Distrito, Municipio, Seccion, Pusinex
+from .comunidades import SIN_COMUNIDAD, TIPOS_ELECCION, resumen_seccion
+from .models import Comunidad, Entidad, Distrito, Municipio, Seccion, Pusinex
 
 TLAXCALA = 29
 PACKAGE_DIRECTORY = Path(settings.MEDIA_ROOT) / "pusinex" / "paquetes"
 STATE_PACKAGE_FILENAME = "29_pusinex_estatal.zip"
 DISTRICT_PACKAGE_FILENAME = "29_pusinex_distrito_{district:02d}.zip"
 MANIFEST_FILENAME = "MANIFIESTO.csv"
+
+
+def coordenadas_para_ruta(ubica, geom):
+    """Devuelve "lat,lng" usando `ubica` o el centroide de la geometría."""
+    if ubica:
+        valor = ubica.strip()
+        if valor:
+            return valor
+
+    if not geom:
+        return ""
+
+    punto = geom.centroid
+    if punto.srid != 4326:
+        punto.transform(4326)
+
+    return f"{punto.y:.7f},{punto.x:.7f}"
 
 
 def get_pusinex_package_path(district=None):
@@ -387,16 +406,19 @@ class SeccionDetail(DetailView):
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
 
-        # 1. RUTAS: De distrito.ubica (origen) a seccion.ubica (destino)
+        # 1. RUTAS: De la sede distrital al punto de la sección.
+        # Se usa `ubica` si está capturado; si no, el centroide de la geometría.
+        distrito = self.object.distrito
         origen = (
-            self.object.distrito.ubica.strip()
-            if self.object.distrito and self.object.distrito.ubica
+            coordenadas_para_ruta(distrito.ubica, distrito.geom)
+            if distrito
             else ""
         )
-        destino = self.object.ubica.strip() if self.object.ubica else ""
+        destino = coordenadas_para_ruta(self.object.ubica, self.object.geom)
 
-        # Rutas hacia localidades puntuales
+        # Rutas hacia localidades puntuales, agrupadas por comunidad
         localidades_puntuales = []
+        por_comunidad = defaultdict(list)
 
         for localidad in self.object.localidades.all():
             ruta_localidad = ""
@@ -416,12 +438,79 @@ class SeccionDetail(DetailView):
                     "&output=embed"
                 )
 
-            localidades_puntuales.append(
+            item = {
+                "localidad": localidad,
+                "ruta": ruta_localidad,
+            }
+            localidades_puntuales.append(item)
+            por_comunidad[localidad.id_comunidad].append(item)
+
+        ids_comunidad = set(por_comunidad)
+        catalogo = {
+            comunidad.id_comunidad: comunidad
+            for comunidad in Comunidad.objects.filter(
+                id_comunidad__in=ids_comunidad
+            )
+        }
+
+        grupos_localidades = []
+
+        for id_comunidad, items in por_comunidad.items():
+            comunidad = catalogo.get(id_comunidad)
+            es_sin_comunidad = id_comunidad == SIN_COMUNIDAD
+
+            if comunidad is None:
+                nombre = (
+                    "Sin comunidad"
+                    if es_sin_comunidad
+                    else f"Comunidad {id_comunidad}"
+                )
+                tipo_eleccion = 3 if es_sin_comunidad else None
+            else:
+                nombre = comunidad.nombre
+                tipo_eleccion = comunidad.tipo_eleccion
+
+            items.sort(
+                key=lambda item: (
+                    item["localidad"].localidad,
+                    item["localidad"].nombre,
+                )
+            )
+
+            grupos_localidades.append(
                 {
-                    "localidad": localidad,
-                    "ruta": ruta_localidad,
+                    "comunidad": {
+                        "id_comunidad": id_comunidad,
+                        "nombre": nombre,
+                        "tipo_eleccion": tipo_eleccion,
+                        "tipo_display": TIPOS_ELECCION.get(
+                            tipo_eleccion, "Sin catálogo"
+                        ),
+                        "es_sin_comunidad": es_sin_comunidad,
+                    },
+                    "localidades": items,
+                    "total": len(items),
+                    "padron": sum(
+                        item["localidad"].padron for item in items
+                    ),
+                    "lista_nominal": sum(
+                        item["localidad"].lista_nominal for item in items
+                    ),
                 }
             )
+
+        grupos_localidades.sort(
+            key=lambda grupo: (
+                grupo["comunidad"]["es_sin_comunidad"],
+                grupo["comunidad"]["tipo_eleccion"] or 9,
+                grupo["comunidad"]["id_comunidad"],
+            )
+        )
+        localidades_puntuales = [
+            item
+            for grupo in grupos_localidades
+            for item in grupo["localidades"]
+        ]
 
         if origen and destino:
             ruta_url = f"https://maps.google.com/maps?saddr={origen}&daddr={destino}&output=embed"
@@ -458,6 +547,8 @@ class SeccionDetail(DetailView):
         es_urbana = tipo_seccion < 4
         # ---------------------------------------------------
 
+        resumen_comunidades = resumen_seccion(self.object.pk)
+
         # 4. DECLARACIÓN DEL CONTEXTO
         context.update(
             {
@@ -466,12 +557,17 @@ class SeccionDetail(DetailView):
                 "municipio_geojson": municipio_geo,
                 "ultimo_pusinex": ultimo_pusinex,
                 "es_urbana": es_urbana,  # <--- Pasamos el booleano limpio a la plantilla
-                "ruta": ruta_url,
-                "seccion_geojson": seccion_geo,
-                "municipio_geojson": municipio_geo,
-                "ultimo_pusinex": ultimo_pusinex,
-                "es_urbana": es_urbana,
                 "localidades_puntuales": localidades_puntuales,
+                "grupos_localidades": grupos_localidades,
+                "resumen_comunidades": resumen_comunidades,
+                "requiere_listados": bool(
+                    resumen_comunidades
+                    and resumen_comunidades["requiere_diferenciados"]
+                ),
+                "comunidad_seccion_datos_url": reverse(
+                    "cartografia:comunidad_seccion_datos",
+                    args=[self.object.pk],
+                ),
                 "vnm_2023": self.object.seccion in SECCIONES_VNM_2023,
                 "vnm_2024": self.object.seccion in SECCIONES_VNM_2024,
                 "vnm_2026_cobertura": (

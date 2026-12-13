@@ -25,10 +25,40 @@ from .zore_are_views import ZoreDetail, AreDetail, asignaciones_geojson, colinda
 from .zore_are_personal import supervisor_detail, cae_detail
 from .distrito_local_views import DistritoLocalDetail
 from .zore_are_carga import cargar_zore_are
+from .comunidad_views import (
+    ComunidadDetail,
+    ComunidadIndex,
+    ComunidadesListados,
+    comunidad_datos,
+    comunidad_seccion_datos,
+    comunidad_vecinas,
+)
 
 app_name = "cartografia"
 
 urlpatterns = [
+    path("comunidades/", ComunidadIndex.as_view(), name="comunidades"),
+    path(
+        "comunidades/listados/",
+        ComunidadesListados.as_view(),
+        name="comunidades_listados",
+    ),
+    path(
+        "comunidades/seccion/<int:pk>/datos/",
+        comunidad_seccion_datos,
+        name="comunidad_seccion_datos",
+    ),
+    path(
+        "comunidades/<int:pk>/datos/",
+        comunidad_datos,
+        name="comunidad_datos",
+    ),
+    path(
+        "comunidades/<int:pk>/vecinas/",
+        comunidad_vecinas,
+        name="comunidad_vecinas",
+    ),
+    path("comunidades/<int:pk>", ComunidadDetail.as_view(), name="comunidad"),
     path("zore-are/datos/", asignaciones_geojson, name="zore_are_api"),
     path("zore-are/colindancias/", colindancias_geojson, name="zore_are_colindancias"),
     path("zore-are/cargar/<int:distrito>/", cargar_zore_are, name="zore_are_carga"),

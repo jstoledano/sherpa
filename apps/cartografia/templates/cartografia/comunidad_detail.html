@@ -1,0 +1,212 @@
+{% extends 'cerebro/base.html' %}
+{% load static humanize %}
+
+{% block title %}{{ datos.comunidad.nombre }}{% endblock %}
+
+{% block head %}
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="" />
+{% endblock head %}
+
+{% block content %}
+<section class="space-y-8">
+
+  <div class="text-sm breadcrumbs text-base-content/60 font-medium">
+    <ul>
+      <li>
+        <a href="{% url 'cartografia:index' %}" class="inline-flex items-center gap-1 hover:text-primary transition-colors">Entidad (Tlaxcala)</a>
+      </li>
+      <li>
+        <a href="{% url 'cartografia:comunidades' %}" class="hover:text-primary transition-colors">Comunidades</a>
+      </li>
+      <li class="text-base-content/80">{{ datos.comunidad.nombre }}</li>
+    </ul>
+  </div>
+
+  <header class="rounded-3xl border border-base-300 bg-base-100 p-8 shadow-sm">
+    <div class="flex flex-col gap-4 md:flex-row md:items-start md:justify-between">
+      <div>
+        <p class="text-xs font-bold uppercase tracking-widest" style="color: var(--ine-beige);">
+          Comunidad {{ datos.comunidad.id_comunidad|stringformat:"03d" }}
+        </p>
+        <h1 class="mt-1 text-4xl font-extrabold tracking-tight text-base-content md:text-5xl">
+          {{ datos.comunidad.nombre }}
+        </h1>
+        <div class="mt-3 flex flex-wrap items-center gap-2">
+          {% if datos.comunidad.tipo_eleccion == 1 %}
+            <span class="badge badge-primary">{{ datos.comunidad.tipo_display }}</span>
+          {% elif datos.comunidad.tipo_eleccion == 2 %}
+            <span class="badge badge-secondary">{{ datos.comunidad.tipo_display }}</span>
+          {% else %}
+            <span class="badge badge-ghost">{{ datos.comunidad.tipo_display }}</span>
+          {% endif %}
+          {% for distrito in datos.distritos %}
+            <span class="badge badge-outline">Distrito {{ distrito|stringformat:"02d" }}</span>
+          {% endfor %}
+          <span class="badge badge-outline">Municipio: {{ datos.municipios|join:", "|default:"—" }}</span>
+        </div>
+      </div>
+      <a href="{% url 'cartografia:comunidades' %}" class="btn btn-ghost btn-sm">← Catálogo de comunidades</a>
+    </div>
+  </header>
+
+  <section class="grid grid-cols-2 gap-4 lg:grid-cols-6">
+    <div class="stat rounded-2xl border border-base-300 bg-base-100 shadow-sm">
+      <div class="stat-title text-xs font-bold uppercase tracking-wide">Secciones</div>
+      <div class="stat-value text-3xl">{{ datos.totales.secciones|intcomma }}</div>
+    </div>
+    <div class="stat rounded-2xl border border-base-300 bg-base-100 shadow-sm">
+      <div class="stat-title text-xs font-bold uppercase tracking-wide">Manzanas</div>
+      <div class="stat-value text-3xl">{{ datos.totales.manzanas|intcomma }}</div>
+    </div>
+    <div class="stat rounded-2xl border border-base-300 bg-base-100 shadow-sm">
+      <div class="stat-title text-xs font-bold uppercase tracking-wide">Localidades</div>
+      <div class="stat-value text-3xl">{{ datos.totales.localidades|intcomma }}</div>
+    </div>
+    <div class="stat rounded-2xl border border-base-300 bg-base-100 shadow-sm">
+      <div class="stat-title text-xs font-bold uppercase tracking-wide">Padrón electoral</div>
+      <div class="stat-value text-2xl">{{ datos.totales.pe|intcomma }}</div>
+    </div>
+    <div class="stat rounded-2xl border border-base-300 bg-base-100 shadow-sm">
+      <div class="stat-title text-xs font-bold uppercase tracking-wide">Lista nominal</div>
+      <div class="stat-value text-2xl">{{ datos.totales.ln|intcomma }}</div>
+    </div>
+    <div class="stat rounded-2xl border border-base-300 bg-base-100 shadow-sm">
+      <div class="stat-title text-xs font-bold uppercase tracking-wide">Corte</div>
+      <div class="stat-value text-xl">{{ datos.fecha_corte|date:"d/m/Y"|default:"—" }}</div>
+    </div>
+  </section>
+
+  <div id="comunidad-avisos" class="alert alert-warning text-sm hidden" role="status"></div>
+
+  <div class="grid gap-6 lg:grid-cols-12">
+    <div class="lg:col-span-8">
+      <div id="map" class="h-[650px] w-full rounded-box border border-base-300 relative z-[1]"></div>
+    </div>
+
+    <aside class="lg:col-span-4">
+      <div class="card bg-base-100 card-border border-base-200 h-full">
+        <div class="card-body gap-4">
+          <div class="stats stats-vertical shadow-sm border border-base-200 w-full bg-base-50/50 rounded-xl">
+            <div class="stat px-4 py-3">
+              <div class="stat-title text-xs uppercase font-bold tracking-wider opacity-60">Municipio</div>
+              <div class="stat-value text-base">{{ datos.municipios|join:", "|default:"—" }}</div>
+            </div>
+            <div class="stat px-4 py-3">
+              <div class="stat-title text-xs uppercase font-bold tracking-wider opacity-60">Distrito</div>
+              <div class="stat-value text-base">{{ datos.distritos|join:", "|default:"—" }}</div>
+            </div>
+            <div class="stat px-4 py-3">
+              <div class="stat-title text-xs uppercase font-bold tracking-wider opacity-60">Residual de secciones</div>
+              <div class="stat-value text-base">PE {{ datos.residual_pe|intcomma }} · LN {{ datos.residual_ln|intcomma }}</div>
+              <div class="stat-desc">No atribuible a una comunidad</div>
+            </div>
+          </div>
+
+          <div class="alert bg-base-200/70 border-base-300 text-xs">
+            Los totales de la comunidad suman únicamente manzanas y localidades con esta comunidad identificada. Los residuales de sección se informan aparte y no se reparten por suposición geográfica.
+          </div>
+        </div>
+      </div>
+    </aside>
+  </div>
+
+  <section class="rounded-2xl border border-base-300 bg-base-100 shadow-sm overflow-hidden">
+    <div class="border-b border-base-200 px-6 py-4">
+      <h2 class="text-xl font-bold">Secciones relacionadas</h2>
+      <p class="mt-1 text-sm text-base-content/60">
+        Cada sección aparece una sola vez. Las cantidades corresponden exclusivamente a esta comunidad.
+      </p>
+    </div>
+    <div class="overflow-x-auto">
+      <table class="table table-sm w-full">
+        <thead class="bg-base-200/50 text-base-content/80 text-xs font-bold uppercase tracking-wider">
+          <tr>
+            <th>Sección</th>
+            <th class="text-right">Manzanas</th>
+            <th class="text-right">Localidades</th>
+            <th class="text-right">PE</th>
+            <th class="text-right">LN</th>
+            <th>Otras comunidades</th>
+            <th>Listado</th>
+          </tr>
+        </thead>
+        <tbody class="divide-y divide-base-200">
+          {% for fila in datos.secciones %}
+            <tr class="hover:bg-base-200/30">
+              <td class="font-mono font-semibold">
+                <a href="{% url 'cartografia:seccion' fila.seccion.id %}?comunidades=1" class="link link-primary">{{ fila.seccion.id|stringformat:"04d" }}</a>
+              </td>
+              <td class="text-right">{{ fila.manzanas|intcomma }}</td>
+              <td class="text-right">{{ fila.localidades|intcomma }}</td>
+              <td class="text-right">{{ fila.pe|intcomma }}</td>
+              <td class="text-right">{{ fila.ln|intcomma }}</td>
+              <td>
+                <div class="flex flex-wrap gap-1">
+                  {% for otra in fila.otras_comunidades %}
+                    {% if otra.es_sin_comunidad %}
+                      <span class="badge badge-ghost badge-sm">999 · {{ otra.nombre }}</span>
+                    {% else %}
+                      <a href="{% url 'cartografia:comunidad' otra.id_comunidad %}" class="badge badge-outline badge-sm">{{ otra.id_comunidad }} · {{ otra.nombre }}</a>
+                    {% endif %}
+                  {% empty %}
+                    <span class="text-xs text-base-content/50">—</span>
+                  {% endfor %}
+                </div>
+              </td>
+              <td>
+                {% if fila.requiere_diferenciados %}
+                  <span class="badge badge-warning badge-sm">Diferenciado</span>
+                {% else %}
+                  <span class="badge badge-ghost badge-sm">No</span>
+                {% endif %}
+              </td>
+            </tr>
+          {% empty %}
+            <tr>
+              <td colspan="7" class="py-10 text-center text-sm text-base-content/60">
+                Esta comunidad no tiene unidades territoriales asociadas.
+              </td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+</section>
+{% endblock %}
+
+{% block scripts %}
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
+<script src="{% static 'cartografia/comunidades.js' %}?v=20261213-comunidades"></script>
+<script>
+  document.addEventListener("DOMContentLoaded", function () {
+    const map = L.map("map", { doubleClickZoom: false }).setView([19.32, -98.24], 9);
+
+    L.tileLayer(
+      "https://basemaps.cartocdn.com/rastertiles/light_all/{z}/{x}/{y}{r}.png?key={{ carto_basemaps_api_key|escapejs }}",
+      {
+        maxZoom: 20,
+        attribution:
+          '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors, ' +
+          '&copy; <a href="https://carto.com/attribution/">CARTO</a>'
+      }
+    ).addTo(map);
+
+    const overlays = {};
+    const capas = window.Comunidades.mountComunidad({
+      map: map,
+      url: "{{ datos_url }}",
+      overlays: overlays
+    });
+
+    L.control.layers(null, overlays, { collapsed: false }).addTo(map);
+
+    map.on("overlayadd", function (evento) {
+      if (evento.name === "Manzanas vecinas") {
+        capas.cargarVecinas();
+      }
+    });
+  });
+</script>
+{% endblock scripts %}

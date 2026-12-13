@@ -1,0 +1,206 @@
+{% extends 'cerebro/base.html' %}
+{% load static humanize %}
+
+{% block title %}Comunidades{% endblock %}
+
+{% block content %}
+<section class="space-y-8">
+
+  <div class="text-sm breadcrumbs text-base-content/60 font-medium">
+    <ul>
+      <li>
+        <a href="{% url 'cartografia:index' %}" class="inline-flex items-center gap-1 hover:text-primary transition-colors">
+          <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="size-4">
+            <path stroke="none" d="M0 0h24v24H0z" fill="none" />
+            <path d="M9 11a3 3 0 1 0 6 0a3 3 0 0 0 -6 0" />
+            <path d="M17.657 16.657l-4.243 4.243a2 2 0 0 1 -2.827 0l-4.244 -4.243a8 8 0 1 1 11.314 0z" />
+          </svg>
+          Entidad (Tlaxcala)
+        </a>
+      </li>
+      <li class="text-base-content/80">Comunidades</li>
+    </ul>
+  </div>
+
+  <header class="rounded-3xl border border-base-300 bg-base-100 p-8 shadow-sm">
+    <div class="flex flex-col gap-4 md:flex-row md:items-end md:justify-between">
+      <div class="flex items-start gap-4">
+        <div class="grid h-16 w-16 place-items-center rounded-2xl" style="background-color: color-mix(in srgb, var(--ine-beige) 20%, white); color: var(--ine-gris-oxford);">
+          <svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+            <path stroke="none" d="M0 0h24v24H0z" fill="none" />
+            <path d="M8 9l5 5v7h-5v-4m0 4h-5v-7l5 -5m1 1v-6a1 1 0 0 1 1 -1h10a1 1 0 0 1 1 1v17h-8" />
+            <path d="M13 7l0 .01" />
+            <path d="M17 7l0 .01" />
+            <path d="M17 11l0 .01" />
+            <path d="M17 15l0 .01" />
+          </svg>
+        </div>
+        <div>
+          <p class="text-xs font-bold uppercase tracking-widest" style="color: var(--ine-beige);">Cartografía electoral</p>
+          <h1 class="mt-1 text-3xl font-extrabold tracking-tight text-base-content md:text-4xl">Comunidades</h1>
+          <p class="mt-2 max-w-2xl text-sm font-medium text-base-content/65">
+            Catálogo territorial de las comunidades de Tlaxcala, su tipo de elección y su relación con las secciones electorales.
+          </p>
+        </div>
+      </div>
+      <a href="{% url 'cartografia:comunidades_listados' %}" class="btn btn-accent gap-2">
+        Listados diferenciados
+      </a>
+    </div>
+  </header>
+
+  <section class="grid grid-cols-2 gap-4 lg:grid-cols-5">
+    <div class="stat rounded-2xl border border-base-300 bg-base-100 shadow-sm">
+      <div class="stat-title text-xs font-bold uppercase tracking-wide">Comunidades reales</div>
+      <div class="stat-value text-3xl">{{ estadisticas.comunidades|intcomma }}</div>
+      <div class="stat-desc">Sin contar 999</div>
+    </div>
+    <div class="stat rounded-2xl border border-base-300 bg-base-100 shadow-sm">
+      <div class="stat-title text-xs font-bold uppercase tracking-wide">Voto constitucional</div>
+      <div class="stat-value text-3xl text-primary">{{ estadisticas.constitucionales|intcomma }}</div>
+      <div class="stat-desc">Tipo de elección 1</div>
+    </div>
+    <div class="stat rounded-2xl border border-base-300 bg-base-100 shadow-sm">
+      <div class="stat-title text-xs font-bold uppercase tracking-wide">Usos y costumbres</div>
+      <div class="stat-value text-3xl text-secondary">{{ estadisticas.usos_costumbres|intcomma }}</div>
+      <div class="stat-desc">Tipo de elección 2</div>
+    </div>
+    <div class="stat rounded-2xl border border-base-300 bg-base-100 shadow-sm">
+      <div class="stat-title text-xs font-bold uppercase tracking-wide">Secciones con comunidades</div>
+      <div class="stat-value text-3xl">{{ estadisticas.secciones_con_comunidades|intcomma }}</div>
+      <div class="stat-desc">Con al menos una comunidad real</div>
+    </div>
+    <div class="stat rounded-2xl border border-base-300 bg-base-100 shadow-sm">
+      <div class="stat-title text-xs font-bold uppercase tracking-wide">Listados diferenciados</div>
+      <div class="stat-value text-3xl text-accent">{{ estadisticas.listados_diferenciados|intcomma }}</div>
+      <div class="stat-desc">2 a 4 grupos con constitucional</div>
+    </div>
+  </section>
+
+  <div class="alert bg-base-200/70 border-base-300 text-sm">
+    <span>
+      El identificador <strong>999</strong> representa unidades sin comunidad asignada. Se muestra en los expedientes y en la clasificación electoral, pero no se cuenta como comunidad real en los indicadores de esta página.
+    </span>
+  </div>
+
+  <form method="get" class="rounded-2xl border border-base-300 bg-base-100 p-4 shadow-sm">
+    <div class="grid gap-3 md:grid-cols-2 xl:grid-cols-5">
+      <label class="form-control xl:col-span-2">
+        <span class="label-text text-xs font-bold uppercase tracking-wide mb-1">Buscar</span>
+        <input type="search" name="q" value="{{ q }}" placeholder="Nombre o identificador" class="input input-bordered input-sm w-full" />
+      </label>
+      <label class="form-control">
+        <span class="label-text text-xs font-bold uppercase tracking-wide mb-1">Tipo de elección</span>
+        <select name="tipo" class="select select-bordered select-sm w-full">
+          <option value="">Todos</option>
+          {% for valor, etiqueta in tipos.items %}
+            <option value="{{ valor }}" {% if tipo == valor %}selected{% endif %}>{{ etiqueta }}</option>
+          {% endfor %}
+        </select>
+      </label>
+      <label class="form-control">
+        <span class="label-text text-xs font-bold uppercase tracking-wide mb-1">Municipio</span>
+        <select name="municipio" class="select select-bordered select-sm w-full">
+          <option value="">Todos</option>
+          {% for item in municipios %}
+            <option value="{{ item.municipio }}" {% if municipio == item.municipio %}selected{% endif %}>{{ item.municipio|stringformat:"03d" }} {{ item.nombre }}</option>
+          {% endfor %}
+        </select>
+      </label>
+      <label class="form-control">
+        <span class="label-text text-xs font-bold uppercase tracking-wide mb-1">Ordenar por</span>
+        <select name="orden" class="select select-bordered select-sm w-full">
+          <option value="id_comunidad" {% if orden == "id_comunidad" %}selected{% endif %}>Identificador</option>
+          <option value="nombre" {% if orden == "nombre" %}selected{% endif %}>Nombre</option>
+          <option value="secciones" {% if orden == "secciones" %}selected{% endif %}>Secciones</option>
+          <option value="manzanas" {% if orden == "manzanas" %}selected{% endif %}>Manzanas</option>
+          <option value="ln" {% if orden == "ln" %}selected{% endif %}>Lista nominal</option>
+        </select>
+      </label>
+    </div>
+    <div class="mt-3 flex flex-wrap items-center gap-2">
+      <button type="submit" class="btn btn-primary btn-sm">Aplicar filtros</button>
+      <a href="{% url 'cartografia:comunidades' %}" class="btn btn-ghost btn-sm">Limpiar</a>
+      <span class="text-xs text-base-content/60">{{ total|intcomma }} comunidad(es)</span>
+    </div>
+  </form>
+
+  <div class="rounded-2xl border border-base-300 bg-base-100 shadow-sm overflow-hidden">
+    <div class="overflow-x-auto">
+      <table class="table table-sm w-full">
+        <thead class="bg-base-200/50 text-base-content/80 text-xs font-bold uppercase tracking-wider">
+          <tr>
+            <th>ID</th>
+            <th>Comunidad</th>
+            <th>Tipo</th>
+            <th>Municipio(s)</th>
+            <th class="text-right">Secciones</th>
+            <th class="text-right">Manzanas</th>
+            <th class="text-right">Localidades</th>
+            <th class="text-right">PE</th>
+            <th class="text-right">LN</th>
+            <th></th>
+          </tr>
+        </thead>
+        <tbody class="divide-y divide-base-200">
+          {% for fila in pagina %}
+            <tr class="hover:bg-base-200/30">
+              <td class="font-mono text-xs">{{ fila.id_comunidad|stringformat:"03d" }}</td>
+              <td class="font-semibold">{{ fila.nombre }}</td>
+              <td>
+                {% if fila.tipo_eleccion == 1 %}
+                  <span class="badge badge-primary badge-sm">{{ fila.tipo_display }}</span>
+                {% elif fila.tipo_eleccion == 2 %}
+                  <span class="badge badge-secondary badge-sm">{{ fila.tipo_display }}</span>
+                {% else %}
+                  <span class="badge badge-ghost badge-sm">{{ fila.tipo_display }}</span>
+                {% endif %}
+              </td>
+              <td class="text-xs text-base-content/70">{{ fila.municipios|join:", "|default:"—" }}</td>
+              <td class="text-right">{{ fila.secciones|intcomma }}</td>
+              <td class="text-right">{{ fila.manzanas|intcomma }}</td>
+              <td class="text-right">{{ fila.localidades|intcomma }}</td>
+              <td class="text-right">{{ fila.pe|intcomma }}</td>
+              <td class="text-right">{{ fila.ln|intcomma }}</td>
+              <td class="text-right">
+                <a href="{% url 'cartografia:comunidad' fila.id_comunidad %}" class="link link-primary text-xs font-semibold">Expediente</a>
+              </td>
+            </tr>
+          {% empty %}
+            <tr>
+              <td colspan="10" class="py-10 text-center text-sm text-base-content/60">
+                No se encontraron comunidades con los filtros seleccionados.
+              </td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  {% if pagina.paginator.num_pages > 1 %}
+    <div class="flex flex-wrap items-center justify-between gap-3">
+      <span class="text-xs text-base-content/60">
+        Página {{ pagina.number }} de {{ pagina.paginator.num_pages }}
+      </span>
+      <div class="join">
+        {% if pagina.has_previous %}
+          <a class="join-item btn btn-sm" href="?{{ querystring }}&page=1">«</a>
+          <a class="join-item btn btn-sm" href="?{{ querystring }}&page={{ pagina.previous_page_number }}">Anterior</a>
+        {% else %}
+          <span class="join-item btn btn-sm btn-disabled">«</span>
+          <span class="join-item btn btn-sm btn-disabled">Anterior</span>
+        {% endif %}
+        {% if pagina.has_next %}
+          <a class="join-item btn btn-sm" href="?{{ querystring }}&page={{ pagina.next_page_number }}">Siguiente</a>
+          <a class="join-item btn btn-sm" href="?{{ querystring }}&page={{ pagina.paginator.num_pages }}">»</a>
+        {% else %}
+          <span class="join-item btn btn-sm btn-disabled">Siguiente</span>
+          <span class="join-item btn btn-sm btn-disabled">»</span>
+        {% endif %}
+      </div>
+    </div>
+  {% endif %}
+
+</section>
+{% endblock %}
