@@ -376,6 +376,11 @@ class PDFProtegidoMixin(
     raise_exception = True
     permission_required = None
 
+    def dispatch(self, request, *args, **kwargs):
+        response = super().dispatch(request, *args, **kwargs)
+        response["X-Frame-Options"] = "SAMEORIGIN"
+        return response
+
     def _respuesta_pdf(self, *paths):
         media_root = Path(settings.MEDIA_ROOT).resolve()
 
@@ -416,7 +421,7 @@ class SeccionPSIPDFView(PDFProtegidoMixin):
 
 
 class SeccionPusinexPDFView(PDFProtegidoMixin):
-    permission_required = "cartografia.view_pusinex"
+    permission_required = "cartografia.view_seccion"
 
     def get(self, request, pk):
         seccion = get_object_or_404(Seccion, pk=pk)

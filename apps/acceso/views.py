@@ -154,6 +154,9 @@ def _enviar_enlace(request, usuario, email, ip, solicitud):
 
 @never_cache
 def solicitar_acceso(request):
+    if request.user.is_authenticated:
+        return redirect(settings.LOGIN_REDIRECT_URL)
+
     if request.method == "POST":
         formulario = SolicitarAccesoForm(request.POST)
 
@@ -202,6 +205,9 @@ def enlace_enviado(request):
 
 @never_cache
 def confirmar_enlace(request):
+    if request.user.is_authenticated:
+        return redirect(settings.LOGIN_REDIRECT_URL)
+
     return render(request, "acceso/confirmar.html")
 
 

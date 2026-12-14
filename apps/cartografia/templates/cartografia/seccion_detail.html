@@ -64,10 +64,6 @@
 
     <div class="lg:col-span-8">
       <div id="map" class="w-full h-[650px] rounded-box border border-base-300 relative z-[1]"></div>
-      <p class="text-xs text-base-content/60 mt-2">
-        La capa “Límite de localidad” cubre manzanas; no cubre localidades puntuales.
-        Está desactivada por defecto; actívala desde el control de capas.
-      </p>
     </div>
 
     <div class="lg:col-span-4">
@@ -207,7 +203,13 @@
             </button>
 
             {% if es_urbana %}
-              {% if ultimo_pusinex and ultimo_pusinex.archivo %}
+              {% if not perms.cartografia.view_seccion %}
+                <div class="tooltip w-full" data-tip="No tienes permiso para consultar PUSINEX">
+                  <button class="btn btn-disabled w-full gap-2 px-6">
+                    🚫 PUSINEX Sin Permiso
+                  </button>
+                </div>
+              {% elif ultimo_pusinex and ultimo_pusinex.archivo %}
                 <button class="btn btn-primary w-full gap-2 px-6" onclick="modal_pusinex.showModal()">
                   🏠 Ver PUSINEX (Números Ext.)
                 </button>
@@ -392,12 +394,14 @@
         <div class="flex flex-wrap items-center gap-2">
           <span class="badge badge-neutral font-mono">{{ grupo.comunidad.id_comunidad|stringformat:"03d" }}</span>
           <h3 class="text-lg font-bold">{{ grupo.comunidad.nombre }}</h3>
-          {% if grupo.comunidad.tipo_eleccion == 1 %}
-            <span class="badge badge-primary badge-sm">{{ grupo.comunidad.tipo_badge }}</span>
-          {% elif grupo.comunidad.tipo_eleccion == 2 %}
-            <span class="badge badge-secondary badge-sm">{{ grupo.comunidad.tipo_badge }}</span>
-          {% else %}
-            <span class="badge badge-ghost badge-sm">{{ grupo.comunidad.tipo_badge }}</span>
+          {% if not grupo.comunidad.es_sin_comunidad %}
+            {% if grupo.comunidad.tipo_eleccion == 1 %}
+              <span class="badge badge-primary badge-sm">{{ grupo.comunidad.tipo_badge }}</span>
+            {% elif grupo.comunidad.tipo_eleccion == 2 %}
+              <span class="badge badge-secondary badge-sm">{{ grupo.comunidad.tipo_badge }}</span>
+            {% else %}
+              <span class="badge badge-ghost badge-sm">{{ grupo.comunidad.tipo_badge }}</span>
+            {% endif %}
           {% endif %}
           {% if grupo.comunidad.es_sin_comunidad %}
             <span class="text-xs text-base-content/60">Sin elección constitucional de presidencia de comunidad</span>
@@ -440,7 +444,9 @@
               Comunidad
               <strong class="font-mono">{{ grupo.comunidad.id_comunidad|stringformat:"03d" }}</strong>
               · {{ grupo.comunidad.nombre }}
-              · {{ grupo.comunidad.tipo_display }}
+              {% if not grupo.comunidad.es_sin_comunidad %}
+                · {{ grupo.comunidad.tipo_display }}
+              {% endif %}
             </div>
 
             <div
