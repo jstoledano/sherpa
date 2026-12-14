@@ -285,11 +285,11 @@
                   </td>
                   <td>
                     {% if comunidad.tipo_eleccion == 1 %}
-                      <span class="badge badge-primary badge-sm">{{ comunidad.tipo_display }}</span>
+                      <span class="badge badge-primary badge-sm">{{ comunidad.tipo_badge }}</span>
                     {% elif comunidad.tipo_eleccion == 2 %}
-                      <span class="badge badge-secondary badge-sm">{{ comunidad.tipo_display }}</span>
+                      <span class="badge badge-secondary badge-sm">{{ comunidad.tipo_badge }}</span>
                     {% else %}
-                      <span class="badge badge-ghost badge-sm">{{ comunidad.tipo_display }}</span>
+                      <span class="badge badge-ghost badge-sm">{{ comunidad.tipo_badge }}</span>
                     {% endif %}
                   </td>
                   <td class="text-right">{{ comunidad.manzanas|intcomma }}</td>
@@ -389,11 +389,11 @@
           <span class="badge badge-neutral font-mono">{{ grupo.comunidad.id_comunidad|stringformat:"03d" }}</span>
           <h3 class="text-lg font-bold">{{ grupo.comunidad.nombre }}</h3>
           {% if grupo.comunidad.tipo_eleccion == 1 %}
-            <span class="badge badge-primary badge-sm">{{ grupo.comunidad.tipo_display }}</span>
+            <span class="badge badge-primary badge-sm">{{ grupo.comunidad.tipo_badge }}</span>
           {% elif grupo.comunidad.tipo_eleccion == 2 %}
-            <span class="badge badge-secondary badge-sm">{{ grupo.comunidad.tipo_display }}</span>
+            <span class="badge badge-secondary badge-sm">{{ grupo.comunidad.tipo_badge }}</span>
           {% else %}
-            <span class="badge badge-ghost badge-sm">{{ grupo.comunidad.tipo_display }}</span>
+            <span class="badge badge-ghost badge-sm">{{ grupo.comunidad.tipo_badge }}</span>
           {% endif %}
           {% if grupo.comunidad.es_sin_comunidad %}
             <span class="text-xs text-base-content/60">Sin elección constitucional de presidencia de comunidad</span>

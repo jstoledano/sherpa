@@ -130,7 +130,6 @@
       <table class="table table-sm w-full">
         <thead class="bg-base-200/50 text-base-content/80 text-xs font-bold uppercase tracking-wider">
           <tr>
-            <th>ID</th>
             <th>Comunidad</th>
             <th>Tipo</th>
             <th>Municipio(s)</th>
@@ -139,21 +138,24 @@
             <th class="text-right">Localidades</th>
             <th class="text-right">PE</th>
             <th class="text-right">LN</th>
-            <th></th>
           </tr>
         </thead>
         <tbody class="divide-y divide-base-200">
           {% for fila in pagina %}
             <tr class="hover:bg-base-200/30">
-              <td class="font-mono text-xs">{{ fila.id_comunidad|stringformat:"03d" }}</td>
-              <td class="font-semibold">{{ fila.nombre }}</td>
+              <td class="font-semibold">
+                <a href="{% url 'cartografia:comunidad' fila.id_comunidad %}" class="link link-primary inline-flex items-baseline gap-2">
+                  <span class="font-mono text-xs text-base-content/60">{{ fila.id_comunidad|stringformat:"03d" }}</span>
+                  <span>{{ fila.nombre }}</span>
+                </a>
+              </td>
               <td>
                 {% if fila.tipo_eleccion == 1 %}
-                  <span class="badge badge-primary badge-sm">{{ fila.tipo_display }}</span>
+                  <span class="badge badge-primary badge-sm">{{ fila.tipo_badge }}</span>
                 {% elif fila.tipo_eleccion == 2 %}
-                  <span class="badge badge-secondary badge-sm">{{ fila.tipo_display }}</span>
+                  <span class="badge badge-secondary badge-sm">{{ fila.tipo_badge }}</span>
                 {% else %}
-                  <span class="badge badge-ghost badge-sm">{{ fila.tipo_display }}</span>
+                  <span class="badge badge-ghost badge-sm">{{ fila.tipo_badge }}</span>
                 {% endif %}
               </td>
               <td class="text-xs text-base-content/70">{{ fila.municipios|join:", "|default:"—" }}</td>
@@ -162,13 +164,10 @@
               <td class="text-right">{{ fila.localidades|intcomma }}</td>
               <td class="text-right">{{ fila.pe|intcomma }}</td>
               <td class="text-right">{{ fila.ln|intcomma }}</td>
-              <td class="text-right">
-                <a href="{% url 'cartografia:comunidad' fila.id_comunidad %}" class="link link-primary text-xs font-semibold">Expediente</a>
-              </td>
             </tr>
           {% empty %}
             <tr>
-              <td colspan="10" class="py-10 text-center text-sm text-base-content/60">
+              <td colspan="8" class="py-10 text-center text-sm text-base-content/60">
                 No se encontraron comunidades con los filtros seleccionados.
               </td>
             </tr>

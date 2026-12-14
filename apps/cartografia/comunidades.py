@@ -10,6 +10,11 @@ TIPOS_ELECCION = {
     2: "Usos y Costumbres",
     3: "Sin Comunidad",
 }
+TIPOS_BADGE = {
+    1: "Voto Constitucional",
+    2: "UyC",
+    3: "Sin Comunidad",
+}
 
 
 def _filtros_unidades(seccion_ids=None, comunidad_ids=None):
@@ -105,6 +110,7 @@ def _info_comunidad(id_comunidad, catalogo):
             "nombre": nombre,
             "tipo_eleccion": tipo,
             "tipo_display": TIPOS_ELECCION.get(tipo, "Sin Comunidad"),
+            "tipo_badge": TIPOS_BADGE.get(tipo, "Sin Comunidad"),
             "es_sin_comunidad": True,
         }
 
@@ -114,6 +120,7 @@ def _info_comunidad(id_comunidad, catalogo):
         "nombre": datos["nombre"] if datos else f"Comunidad {id_comunidad}",
         "tipo_eleccion": tipo,
         "tipo_display": TIPOS_ELECCION.get(tipo, "Sin catálogo"),
+        "tipo_badge": TIPOS_BADGE.get(tipo, "Sin catálogo"),
         "es_sin_comunidad": False,
     }
 
@@ -361,6 +368,9 @@ def catalogo_comunidades(q=None, tipo=None, municipio=None, orden="id_comunidad"
                 "tipo_display": TIPOS_ELECCION.get(
                     comunidad.tipo_eleccion, "Sin catálogo"
                 ),
+                "tipo_badge": TIPOS_BADGE.get(
+                    comunidad.tipo_eleccion, "Sin catálogo"
+                ),
                 "municipios": municipios_comunidad,
                 "secciones": len(sec_ids),
                 "manzanas": sum(f["manzanas"] for f in unidades_comunidad),
@@ -457,6 +467,9 @@ def resumen_comunidad(comunidad_id):
             "nombre": comunidad.nombre,
             "tipo_eleccion": comunidad.tipo_eleccion,
             "tipo_display": TIPOS_ELECCION.get(
+                comunidad.tipo_eleccion, "Sin catálogo"
+            ),
+            "tipo_badge": TIPOS_BADGE.get(
                 comunidad.tipo_eleccion, "Sin catálogo"
             ),
         },

@@ -1,5 +1,6 @@
-from django.views.generic import TemplateView
+from django.views.generic import RedirectView
 
 
-class Index(TemplateView):
-    template_name = "index.html"
+class Index(RedirectView):
+    pattern_name = "cartografia:index"
+    permanent = False

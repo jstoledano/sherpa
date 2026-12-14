@@ -290,6 +290,23 @@ class ExpedienteTests(ComunidadesBaseTest):
 
 
 class VistasTests(ComunidadesBaseTest):
+    def test_raiz_redirige_a_cartografia(self):
+        respuesta = self.client.get("/")
+        self.assertEqual(respuesta.status_code, 302)
+        self.assertEqual(respuesta.url, reverse("cartografia:index"))
+
+    def test_logo_y_portada_apuntan_a_cartografia(self):
+        respuesta = self.client.get(reverse("cartografia:index"))
+        html = respuesta.content.decode()
+        self.assertIn(
+            'href="/cartografia/" class="btn btn-ghost h-auto min-h-0 px-2 py-2 cmi-brand"',
+            html,
+        )
+        self.assertRegex(
+            html,
+            r'(?s)href="/cartografia/" class="flex items-center gap-2">.*?</svg>\s*Portada',
+        )
+
     def test_menu_y_catalogo(self):
         respuesta = self.client.get(reverse("cartografia:index"))
         self.assertContains(respuesta, "/cartografia/comunidades/")
@@ -298,6 +315,26 @@ class VistasTests(ComunidadesBaseTest):
         self.assertEqual(respuesta.status_code, 200)
         self.assertContains(respuesta, "Comunidades")
         self.assertContains(respuesta, "COMUNIDAD 1")
+        self.assertNotContains(respuesta, ">Expediente</a>")
+        self.assertRegex(
+            respuesta.content.decode(),
+            r'(?s)href="/cartografia/comunidades/1"[^>]*>.*?001.*?COMUNIDAD 1',
+        )
+
+    def test_badge_uyc(self):
+        respuesta = self.client.get(reverse("cartografia:comunidades"))
+        self.assertContains(
+            respuesta,
+            'badge badge-secondary badge-sm">UyC</span>',
+        )
+
+        respuesta = self.client.get(
+            reverse("cartografia:seccion", args=[3])
+        )
+        self.assertContains(
+            respuesta,
+            'badge badge-secondary badge-sm">UyC</span>',
+        )
 
     def test_listados(self):
         respuesta = self.client.get(reverse("cartografia:comunidades_listados"))

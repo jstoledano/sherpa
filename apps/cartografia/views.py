@@ -22,7 +22,7 @@ from django.views.generic import CreateView, DetailView, ListView, TemplateView
 from django.utils import timezone
 
 from .forms import PUSINEXForm
-from .comunidades import SIN_COMUNIDAD, TIPOS_ELECCION, resumen_seccion
+from .comunidades import SIN_COMUNIDAD, TIPOS_BADGE, TIPOS_ELECCION, resumen_seccion
 from .models import Comunidad, Entidad, Distrito, Municipio, Seccion, Pusinex
 
 TLAXCALA = 29
@@ -484,6 +484,9 @@ class SeccionDetail(DetailView):
                         "nombre": nombre,
                         "tipo_eleccion": tipo_eleccion,
                         "tipo_display": TIPOS_ELECCION.get(
+                            tipo_eleccion, "Sin catálogo"
+                        ),
+                        "tipo_badge": TIPOS_BADGE.get(
                             tipo_eleccion, "Sin catálogo"
                         ),
                         "es_sin_comunidad": es_sin_comunidad,

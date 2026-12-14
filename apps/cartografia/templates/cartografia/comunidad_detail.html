@@ -33,11 +33,11 @@
         </h1>
         <div class="mt-3 flex flex-wrap items-center gap-2">
           {% if datos.comunidad.tipo_eleccion == 1 %}
-            <span class="badge badge-primary">{{ datos.comunidad.tipo_display }}</span>
+            <span class="badge badge-primary">{{ datos.comunidad.tipo_badge }}</span>
           {% elif datos.comunidad.tipo_eleccion == 2 %}
-            <span class="badge badge-secondary">{{ datos.comunidad.tipo_display }}</span>
+            <span class="badge badge-secondary">{{ datos.comunidad.tipo_badge }}</span>
           {% else %}
-            <span class="badge badge-ghost">{{ datos.comunidad.tipo_display }}</span>
+            <span class="badge badge-ghost">{{ datos.comunidad.tipo_badge }}</span>
           {% endif %}
           {% for distrito in datos.distritos %}
             <span class="badge badge-outline">Distrito {{ distrito|stringformat:"02d" }}</span>
