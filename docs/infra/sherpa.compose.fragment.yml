@@ -6,7 +6,7 @@
 
 services:
   sherpa-db:
-    image: postgis/postgis:16-3.4
+    image: imresamu/postgis:16-3.4
     container_name: sherpa-db
     restart: unless-stopped
     env_file:
@@ -36,10 +36,8 @@ services:
       DEBUG: "False"
       ALLOWED_HOSTS: sgc.tlax.net
       CSRF_TRUSTED_ORIGINS: https://sgc.tlax.net
-      # Piloto por HTTP temporal: dejar en "False".
-      # Al activar HTTPS y el router, cambiar ambas a "True".
-      SESSION_COOKIE_SECURE: "False"
-      CSRF_COOKIE_SECURE: "False"
+      SESSION_COOKIE_SECURE: "True"
+      CSRF_COOKIE_SECURE: "True"
     networks:
       - web-proxy
       - sherpa-internal
@@ -54,15 +52,13 @@ services:
     # ports:
     #   - "127.0.0.1:8010:8000"
     labels:
-      # Router desactivado hasta validar el piloto.
-      - "traefik.enable=false"
-      # Activación final:
-      # - "traefik.enable=true"
-      # - "traefik.http.routers.sherpa.rule=Host(`sgc.tlax.net`)"
-      # - "traefik.http.routers.sherpa.entrypoints=websecure"
-      # - "traefik.http.routers.sherpa.tls=true"
-      # - "traefik.http.routers.sherpa.tls.certresolver=letsencrypt"
-      # - "traefik.http.services.sherpa.loadbalancer.server.port=8000"
+      - "traefik.enable=true"
+      - "traefik.docker.network=web-proxy"
+      - "traefik.http.routers.sherpa.rule=Host(`sgc.tlax.net`)"
+      - "traefik.http.routers.sherpa.entrypoints=websecure"
+      - "traefik.http.routers.sherpa.tls=true"
+      - "traefik.http.routers.sherpa.tls.certresolver=letsencrypt"
+      - "traefik.http.services.sherpa.loadbalancer.server.port=8000"
 
 networks:
   sherpa-internal:
