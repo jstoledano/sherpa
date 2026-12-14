@@ -326,7 +326,7 @@
 
     <div class="flex-grow w-full border border-base-300 rounded-box overflow-hidden bg-base-200">
       <iframe
-        src="/media/pusinex/municipio/{{ municipio.municipio }}.pdf#view=FitH&zoom=page-width"
+        src="{% url 'cartografia:municipio_pdf' municipio.pk %}#view=FitH&zoom=page-width"
         class="w-full h-full block"
         style="border:0; width:100%; height:100%;"
         loading="eager"

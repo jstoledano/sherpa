@@ -1,0 +1,53 @@
+{% load static %}
+<!doctype html>
+<html lang="es" data-theme="ine2026">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Acceso al Cuadro de Mando Integral</title>
+  <link rel="stylesheet" href="{% static 'css/ine2026.css' %}">
+  <style>
+    body { margin: 0; min-height: 100vh; background: #f4f1ea; color: #23252a; font-family: system-ui, -apple-system, "Segoe UI", sans-serif; }
+    .acceso { max-width: 34rem; margin: 0 auto; padding: 4rem 1.25rem; }
+    .tarjeta { background: #fff; border: 1px solid #ddd6ca; border-radius: 1rem; padding: 2rem; box-shadow: 0 10px 30px rgba(35,37,42,.08); }
+    h1 { margin: 0 0 .5rem; font-size: 1.75rem; }
+    .intro { margin: 0 0 1.5rem; color: #5f6368; line-height: 1.5; }
+    label { display: block; font-weight: 600; margin-bottom: .4rem; }
+    input[type="email"] { box-sizing: border-box; width: 100%; padding: .8rem .9rem; border: 1px solid #b9b2a5; border-radius: .55rem; font-size: 1rem; }
+    input[type="email"]:focus { outline: 2px solid #7b1e3a; outline-offset: 1px; }
+    button { width: 100%; padding: .85rem 1rem; border: 0; border-radius: .55rem; background: #7b1e3a; color: #fff; font-size: 1rem; font-weight: 700; cursor: pointer; }
+    button:disabled { background: #b9b2a5; cursor: not-allowed; }
+    .nota { margin: 1.25rem 0 0; font-size: .8rem; line-height: 1.45; color: #6b6f76; }
+    .error { margin: .5rem 0 0; color: #a11; font-size: .85rem; }
+    .aviso { margin: 1rem 0 0; font-size: .9rem; line-height: 1.45; }
+    a { color: #7b1e3a; }
+  </style>
+</head>
+<body>
+  <main class="acceso">
+    <div class="tarjeta">
+      <h1>Cuadro de Mando Integral</h1>
+      <p class="intro">
+        Ingresa con un enlace enviado a tu correo registrado y autorizado.
+      </p>
+
+      <form method="post" action="{% url 'login' %}">
+        {% csrf_token %}
+        <label for="{{ form.email.id_for_label }}">{{ form.email.label }}</label>
+        {{ form.email }}
+        {% if form.email.errors %}
+          <p class="error">{{ form.email.errors|striptags }}</p>
+        {% endif %}
+        <div style="margin-top: 1rem;">
+          <button type="submit">Enviar enlace de acceso</button>
+        </div>
+      </form>
+
+      <p class="nota">
+        Solicitar un enlace no crea una cuenta ni concede permisos.
+        Solo las cuentas registradas y autorizadas reciben el mensaje.
+      </p>
+    </div>
+  </main>
+</body>
+</html>

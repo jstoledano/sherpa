@@ -1,0 +1,30 @@
+{% load static %}
+<!doctype html>
+<html lang="es" data-theme="ine2026">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Enlace no válido - Cuadro de Mando Integral</title>
+  <link rel="stylesheet" href="{% static 'css/ine2026.css' %}">
+  <style>
+    body { margin: 0; min-height: 100vh; background: #f4f1ea; color: #23252a; font-family: system-ui, -apple-system, "Segoe UI", sans-serif; }
+    .acceso { max-width: 34rem; margin: 0 auto; padding: 4rem 1.25rem; }
+    .tarjeta { background: #fff; border: 1px solid #ddd6ca; border-radius: 1rem; padding: 2rem; box-shadow: 0 10px 30px rgba(35,37,42,.08); }
+    h1 { margin: 0 0 .75rem; font-size: 1.75rem; }
+    p { line-height: 1.55; color: #4d5157; }
+    a { color: #7b1e3a; }
+  </style>
+</head>
+<body>
+  <main class="acceso">
+    <div class="tarjeta">
+      <h1>Enlace no válido</h1>
+      <p>
+        El enlace no es válido, ya fue usado o venció.
+        Por seguridad no podemos indicar cuál de los casos aplica.
+      </p>
+      <p><a href="{% url 'login' %}">Solicitar un enlace nuevo</a></p>
+    </div>
+  </main>
+</body>
+</html>

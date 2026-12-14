@@ -15,7 +15,7 @@ from django.core.serializers import serialize
 from django.contrib.auth.mixins import LoginRequiredMixin, PermissionRequiredMixin
 from django.contrib.gis.geos import MultiPolygon
 from django.http import FileResponse, Http404
-from django.shortcuts import redirect
+from django.shortcuts import get_object_or_404, redirect
 from django.urls import reverse, reverse_lazy
 from django.views import View
 from django.views.generic import CreateView, DetailView, ListView, TemplateView
@@ -366,6 +366,98 @@ def open_pusinex_package(package_path):
         filename=package_path.name,
         content_type="application/zip",
     )
+
+
+class PDFProtegidoMixin(
+    LoginRequiredMixin,
+    PermissionRequiredMixin,
+    View,
+):
+    raise_exception = True
+    permission_required = None
+
+    def _respuesta_pdf(self, *paths):
+        media_root = Path(settings.MEDIA_ROOT).resolve()
+
+        for path in paths:
+            path = Path(path).resolve()
+
+            try:
+                path.relative_to(media_root)
+            except ValueError:
+                raise Http404("El archivo solicitado no es válido.")
+
+            if not path.is_file():
+                continue
+
+            response = FileResponse(
+                path.open("rb"),
+                content_type="application/pdf",
+                as_attachment=False,
+                filename=path.name,
+            )
+            response["Cache-Control"] = "no-store"
+            response["X-Content-Type-Options"] = "nosniff"
+            return response
+
+        raise Http404("El PDF solicitado no ha sido generado.")
+
+
+class SeccionPSIPDFView(PDFProtegidoMixin):
+    permission_required = "cartografia.view_seccion"
+
+    def get(self, request, pk):
+        seccion = get_object_or_404(Seccion, pk=pk)
+        base = Path(settings.MEDIA_ROOT) / "pusinex" / "pusis"
+        return self._respuesta_pdf(
+            base / f"{seccion.seccion}.pdf",
+            base / f"{seccion.seccion:04d}.pdf",
+        )
+
+
+class SeccionPusinexPDFView(PDFProtegidoMixin):
+    permission_required = "cartografia.view_pusinex"
+
+    def get(self, request, pk):
+        seccion = get_object_or_404(Seccion, pk=pk)
+        pusinex = (
+            seccion.pusinex_set.filter(archivo__isnull=False)
+            .order_by("-f_act", "-pk")
+            .first()
+        )
+
+        if pusinex is None or not pusinex.archivo:
+            raise Http404("El PDF PUSINEX no ha sido cargado.")
+
+        return self._respuesta_pdf(pusinex.archivo.path)
+
+
+class DistritoPDFView(PDFProtegidoMixin):
+    permission_required = "cartografia.view_seccion"
+
+    def get(self, request, pk):
+        distrito = get_object_or_404(
+            Distrito,
+            pk=pk,
+            entidad_id=TLAXCALA,
+        )
+        base = Path(settings.MEDIA_ROOT) / "pusinex" / "distrito"
+        return self._respuesta_pdf(
+            base / f"{distrito.distrito:02d}.pdf",
+            base / f"{distrito.distrito}.pdf",
+        )
+
+
+class MunicipioPDFView(PDFProtegidoMixin):
+    permission_required = "cartografia.view_seccion"
+
+    def get(self, request, pk):
+        municipio = get_object_or_404(Municipio, pk=pk)
+        base = Path(settings.MEDIA_ROOT) / "pusinex" / "municipio"
+        return self._respuesta_pdf(
+            base / f"{municipio.municipio}.pdf",
+            base / f"{municipio.municipio:03d}.pdf",
+        )
 
 
 class Index(ListView):
@@ -887,8 +979,14 @@ class CreatePUSINEX(LoginRequiredMixin, PermissionRequiredMixin, CreateView):
         return super().form_valid(form)
 
 
-class Administration(TemplateView):
+class Administration(
+    LoginRequiredMixin,
+    PermissionRequiredMixin,
+    TemplateView,
+):
     template_name = "cartografia/administration.html"
+    permission_required = "cartografia.view_pusinex"
+    raise_exception = True
 
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
@@ -1329,8 +1427,14 @@ class VNM2026Actualizacion(TemplateView):
 
         return context
 
-class VNM2026PackageDownload(View):
+class VNM2026PackageDownload(
+    LoginRequiredMixin,
+    PermissionRequiredMixin,
+    View,
+):
     etapa = None
+    permission_required = "cartografia.view_seccion"
+    raise_exception = True
 
     def get(self, request, district):
         if district not in (1, 2, 3):
@@ -1420,15 +1524,29 @@ class GeneratePUSINEXPackages(
         return redirect("cartografia:administration")
 
 
-class StatePUSINEXPackageDownload(View):
-    """Descarga pública del paquete estatal previamente generado."""
+class StatePUSINEXPackageDownload(
+    LoginRequiredMixin,
+    PermissionRequiredMixin,
+    View,
+):
+    """Descarga del paquete estatal previamente generado."""
+
+    permission_required = "cartografia.generate_pusinex_packages"
+    raise_exception = True
 
     def get(self, request):
         return open_pusinex_package(get_pusinex_package_path())
 
 
-class DistrictPUSINEXPackageDownload(View):
-    """Descarga pública del paquete correspondiente a un distrito."""
+class DistrictPUSINEXPackageDownload(
+    LoginRequiredMixin,
+    PermissionRequiredMixin,
+    View,
+):
+    """Descarga del paquete correspondiente a un distrito."""
+
+    permission_required = "cartografia.generate_pusinex_packages"
+    raise_exception = True
 
     def get(self, request, pk):
         district = Distrito.objects.filter(

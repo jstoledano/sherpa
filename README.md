@@ -11,28 +11,36 @@ librerías GDAL, GEOS y PROJ.
 
 ## Estado actual
 
-- Rama `master`; el proyecto tiene las migraciones `0001`–`0015`, que se aplican
-  solas al arrancar el contenedor.
+- Rama `master`; el proyecto tiene las migraciones `0001`–`0016` de
+  `cartografia` y `0001` de `acceso`, que se aplican solas al arrancar el
+  contenedor.
 - `web` ejecuta Gunicorn en `0.0.0.0:8000`; `db` es PostGIS 16-3.4.
 - `entrypoint.sh` corre `collectstatic`, aplica migraciones y arranca Gunicorn en
   cada `up`, así que no hay que lanzar esos pasos a mano.
 - Los datos viven en el volumen `sherpa-pgdata`; la media en `sherpa-media`.
 - El correo usa `django-anymail` con la **API de Mailgun**.
+- El acceso al CMI en internet es por **enlace de correo** (`/login/`). El
+  administrador conserva usuario y contraseña en `/admin/login/`.
+- `/cartografia/`, sus endpoints de datos, PDFs y ZIP exigen sesión; los PDFs se
+  sirven por vistas protegidas y `/media/` no se publica directamente.
 - La cartografía usa los basemaps de CARTO con `CARTO_BASEMAPS_API_KEY`.
 - `data/` está ignorado por git y **no forma parte de la imagen**; para cargar
   datos hay que montarlo (ver [Datos](#datos)).
+- Despliegue, piloto, activación y reversión: [docs/PRODUCCION.md](docs/PRODUCCION.md).
 
 Rutas principales:
 
 ```text
-/                                        Portada
-/cartografia/                            Cartografía
+/                                        Portada (redirige a login sin sesión)
+/login/                                  Solicitud de enlace por correo
+/login/enlace/                           Confirmación del enlace (GET; botón POST)
+/cartografia/                            Cartografía (requiere sesión)
 /cartografia/vnm2026/                    VNM 2026
 /cartografia/vnm2026/cobertura/          Cobertura
 /cartografia/vnm2026/actualizacion/      Actualización
 /cartografia/gestion/                    Gestión
-/admin/                                  Administración Django
-/login/  /logout/                        Sesión
+/admin/login/                            Administración (contraseña)
+/logout/                                 Cierre de sesión
 ```
 
 ## Requisitos
@@ -132,6 +140,21 @@ docker compose up -d
 `core/settings.py` **no** mapea variables SMTP (`MAILGUN_SMTP_*`,
 `MAILGUN_USER_*`); el envío activo es por API. Para usar SMTP hay que cambiar
 `EMAIL_BACKEND` y añadir el mapeo en `settings.py`.
+
+**Acceso por enlace de correo**
+
+| Variable | Valor por defecto | Uso |
+|---|---|---|
+| `MAGIC_LINK_TTL_MINUTES` | `15` | Vigencia del enlace |
+| `MAGIC_LINK_WINDOW_MINUTES` | `15` | Ventana del rate limit |
+| `MAGIC_LINK_MAX_PER_EMAIL` | `5` | Solicitudes por correo en la ventana |
+| `MAGIC_LINK_MAX_PER_IP` | `20` | Solicitudes por IP en la ventana |
+| `MAGIC_LINK_REQUIRED_PERMISSION` | `cartografia.view_seccion` | Permiso mínimo para recibir el enlace |
+| `SESSION_COOKIE_SECURE` | `not DEBUG` | Cookie de sesión solo HTTPS en producción |
+| `CSRF_COOKIE_SECURE` | `not DEBUG` | Cookie CSRF solo HTTPS en producción |
+
+El permiso `cartografia.view_seccion` se asigna desde la administración de
+Django. Si una cuenta no lo tiene, no recibe enlace aunque esté activa.
 
 **Cartografía**
 
@@ -237,15 +260,20 @@ docker compose run --rm -v "$PWD/data:/app/data" \
 ## Producción (`sgc.tlax.net`)
 
 El `compose.yaml` de este repositorio es solo para el stack local y no publica
-TLS. En producción, `sherpa` debe añadirse al compose compartido de la
-infraestructura (`docs/infra/docker-compose.yml` es una copia de referencia; **no
-se ha modificado**). Cuando se haga, las claves son:
+TLS. El fragmento listo para integrar en el Compose compartido está en
+`docs/infra/sherpa.compose.fragment.yml`; **no se ha modificado**
+`docs/infra/docker-compose.yml`.
 
-- Red `web-proxy`.
+El despliegue completo, el piloto con una cuenta de correo alternativa, la
+activación del dominio y la reversión están en
+[docs/PRODUCCION.md](docs/PRODUCCION.md). Puntos clave:
+
+- Red `web-proxy` para Traefik y red privada `sherpa-internal` para `sherpa-db`.
 - Traefik con `Host(\`sgc.tlax.net\`)`, entrypoint `websecure`,
-  `tls=true` y `certresolver=letsencrypt`.
-- Puerto interno `8000`.
-- Variables desde el archivo de entorno de producción.
+  `tls=true`, `certresolver=letsencrypt` y puerto interno `8000`.
+- **Router desactivado** (`traefik.enable=false`) hasta terminar el piloto.
+- El archivo de entorno de producción debe ser plano (`VAR=valor`); el
+  `/home/javier/.sherpa_env` actual usa `export`.
 
 Antes de exponerlo, ajusta al menos:
 
@@ -254,16 +282,21 @@ DEBUG=False
 SECRET_KEY=<clave larga y aleatoria>
 ALLOWED_HOSTS=sgc.tlax.net
 CSRF_TRUSTED_ORIGINS=https://sgc.tlax.net
+SESSION_COOKIE_SECURE=True
+CSRF_COOKIE_SECURE=True
 ```
 
 Pendientes conocidos de producción:
 
+- **Entrega a `ine.mx`:** no confirmada. El piloto se hace con un buzón
+  alternativo autorizado (`javier@toledano.org` o `toledano.mx@gmail.com`).
 - **CA empresarial:** el contenedor no confía en la CA de Cloudflare Gateway de
   la red, por lo que los envíos de Mailgun pueden fallar con
   `SSLCertVerificationError`. Hay que incorporar la CA a la imagen
   (`update-ca-certificates`) o montar el bundle y definir
   `REQUESTS_CA_BUNDLE`/`SSL_CERT_FILE`.
 - **Contraseña de PostgreSQL:** alinear la del entorno con el volumen que se use.
+- **Limpieza:** programar `python manage.py limpiar_acceso` periódicamente.
 
 ## Instalación local sin Docker (opcional)
 
@@ -360,8 +393,9 @@ sherpa/
 ├── manage.py
 ├── core/                  # Settings, URLs, WSGI, templatetags
 ├── apps/
+│   ├── acceso/            # Acceso por enlace de correo
 │   ├── cartografia/       # App principal: modelos, vistas, mge/, comandos
-│   ├── templates/         # Tema activo (cerebro), portada, login, logout
+│   ├── templates/         # Tema activo (cerebro), portada, logout
 │   ├── static/            # CSS, JS e imágenes
 │   └── media/             # Archivos subidos (volumen sherpa-media)
 ├── data/                  # Ignorado por git; no existe si no se copia

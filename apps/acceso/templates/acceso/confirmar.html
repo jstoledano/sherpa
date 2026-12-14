@@ -1,0 +1,74 @@
+{% load static %}
+<!doctype html>
+<html lang="es" data-theme="ine2026">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Entrar al Cuadro de Mando Integral</title>
+  <link rel="stylesheet" href="{% static 'css/ine2026.css' %}">
+  <style>
+    body { margin: 0; min-height: 100vh; background: #f4f1ea; color: #23252a; font-family: system-ui, -apple-system, "Segoe UI", sans-serif; }
+    .acceso { max-width: 34rem; margin: 0 auto; padding: 4rem 1.25rem; }
+    .tarjeta { background: #fff; border: 1px solid #ddd6ca; border-radius: 1rem; padding: 2rem; box-shadow: 0 10px 30px rgba(35,37,42,.08); }
+    h1 { margin: 0 0 .75rem; font-size: 1.75rem; }
+    p { line-height: 1.55; color: #4d5157; }
+    button { width: 100%; padding: .85rem 1rem; border: 0; border-radius: .55rem; background: #7b1e3a; color: #fff; font-size: 1rem; font-weight: 700; cursor: pointer; }
+    button:disabled { background: #b9b2a5; cursor: not-allowed; }
+    .aviso { margin: 1rem 0 0; font-size: .9rem; line-height: 1.45; }
+    .error { color: #a11; }
+    a { color: #7b1e3a; }
+  </style>
+</head>
+<body>
+  <main class="acceso">
+    <div class="tarjeta">
+      <h1>Entrar al Cuadro de Mando Integral</h1>
+      <p>
+        Confirma que deseas usar este enlace. Todavía no se ha consumido.
+      </p>
+
+      <form method="post" action="{% url 'magic_link_redeem' %}" id="magic-form">
+        {% csrf_token %}
+        <input type="hidden" name="token" id="magic-token" value="">
+        <button type="submit" id="magic-submit" disabled>
+          Entrar al Cuadro de Mando
+        </button>
+      </form>
+
+      <p class="aviso" id="magic-aviso" role="status">
+        Abriendo enlace…
+      </p>
+
+      <p class="aviso">
+        Si el enlace está incompleto o vencido,
+        <a href="{% url 'login' %}">solicita uno nuevo</a>.
+      </p>
+    </div>
+  </main>
+
+  <script>
+    (function () {
+      var token = window.location.hash.replace(/^#/, "");
+      var input = document.getElementById("magic-token");
+      var boton = document.getElementById("magic-submit");
+      var aviso = document.getElementById("magic-aviso");
+
+      if (!token) {
+        aviso.textContent =
+          "El enlace está incompleto. Solicita uno nuevo.";
+        aviso.className = "aviso error";
+        return;
+      }
+
+      input.value = token;
+      boton.disabled = false;
+      aviso.textContent =
+        "Enlace listo. Pulsa el botón para entrar.";
+
+      if (window.history && window.history.replaceState) {
+        window.history.replaceState(null, "", window.location.pathname);
+      }
+    })();
+  </script>
+</body>
+</html>

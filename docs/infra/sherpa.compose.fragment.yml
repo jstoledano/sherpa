@@ -1,0 +1,74 @@
+# Fragmento para integrar en el Compose compartido de infraestructura.
+# NO reemplaza docs/infra/docker-compose.yml: hay que fusionar estos servicios,
+# la red sherpa-internal y los volúmenes con el archivo compartido.
+#
+# El router de Traefik permanece desactivado hasta validar el piloto.
+
+services:
+  sherpa-db:
+    image: postgis/postgis:16-3.4
+    container_name: sherpa-db
+    restart: unless-stopped
+    env_file:
+      - ./sherpa.env
+    networks:
+      - sherpa-internal
+    volumes:
+      - sherpa-pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - pg_isready -U "$${POSTGRES_USER}" -d "$${POSTGRES_DB}"
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  sherpa:
+    build:
+      context: ./sherpa
+    container_name: sherpa
+    restart: unless-stopped
+    env_file:
+      - ./sherpa.env
+    environment:
+      POSTGRES_HOST: sherpa-db
+      POSTGRES_PORT: "5432"
+      DEBUG: "False"
+      ALLOWED_HOSTS: sgc.tlax.net
+      CSRF_TRUSTED_ORIGINS: https://sgc.tlax.net
+      # Piloto por HTTP temporal: dejar en "False".
+      # Al activar HTTPS y el router, cambiar ambas a "True".
+      SESSION_COOKIE_SECURE: "False"
+      CSRF_COOKIE_SECURE: "False"
+    networks:
+      - web-proxy
+      - sherpa-internal
+    depends_on:
+      sherpa-db:
+        condition: service_healthy
+    volumes:
+      - sherpa-staticfiles:/app/staticfiles
+      - sherpa-media:/app/apps/media
+    # Piloto: puerto temporal para probar el enlace desde un buzón real.
+    # Retirar al activar Traefik.
+    # ports:
+    #   - "127.0.0.1:8010:8000"
+    labels:
+      # Router desactivado hasta validar el piloto.
+      - "traefik.enable=false"
+      # Activación final:
+      # - "traefik.enable=true"
+      # - "traefik.http.routers.sherpa.rule=Host(`sgc.tlax.net`)"
+      # - "traefik.http.routers.sherpa.entrypoints=websecure"
+      # - "traefik.http.routers.sherpa.tls=true"
+      # - "traefik.http.routers.sherpa.tls.certresolver=letsencrypt"
+      # - "traefik.http.services.sherpa.loadbalancer.server.port=8000"
+
+networks:
+  sherpa-internal:
+    internal: true
+
+volumes:
+  sherpa-pgdata:
+  sherpa-staticfiles:
+  sherpa-media:

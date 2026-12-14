@@ -1,0 +1,560 @@
+import hashlib
+import re
+import tempfile
+import threading
+from datetime import date, timedelta
+from pathlib import Path
+from unittest.mock import patch
+
+from django.contrib.auth.models import Permission, User
+from django.core import mail
+from django.core.files.uploadedfile import SimpleUploadedFile
+from django.db import close_old_connections
+from django.test import Client, TestCase, TransactionTestCase, override_settings
+from django.urls import reverse
+from django.utils import timezone
+
+from apps.cartografia import views as cartografia_views
+from apps.cartografia.models import (
+    Distrito,
+    DistritoLocal,
+    Entidad,
+    Municipio,
+    Pusinex,
+    Seccion,
+)
+
+from .models import MagicLinkRequest, MagicLinkToken
+
+MAGIC_SETTINGS = {
+    "EMAIL_BACKEND": "django.core.mail.backends.locmem.EmailBackend",
+    "MAGIC_LINK_REQUIRED_PERMISSION": "cartografia.view_seccion",
+    "MAGIC_LINK_MAX_PER_EMAIL": 5,
+    "MAGIC_LINK_MAX_PER_IP": 20,
+    "MAGIC_LINK_WINDOW_MINUTES": 15,
+    "MAGIC_LINK_TTL_MINUTES": 15,
+    "SESSION_COOKIE_SECURE": False,
+    "CSRF_COOKIE_SECURE": False,
+}
+
+
+@override_settings(**MAGIC_SETTINGS)
+class MagicLinkTests(TestCase):
+    @classmethod
+    def setUpTestData(cls):
+        cls.permiso = Permission.objects.get(codename="view_seccion")
+        cls.usuario = User.objects.create_user(
+            "autorizado",
+            email="autorizado@example.com",
+            password="x",
+        )
+        cls.usuario.user_permissions.add(cls.permiso)
+
+        cls.inactivo = User.objects.create_user(
+            "inactivo",
+            email="inactivo@example.com",
+            password="x",
+            is_active=False,
+        )
+        cls.inactivo.user_permissions.add(cls.permiso)
+
+        cls.sin_permiso = User.objects.create_user(
+            "sinpermiso",
+            email="sinpermiso@example.com",
+            password="x",
+        )
+
+    def setUp(self):
+        mail.outbox = []
+
+    def solicitar(self, email):
+        return self.client.post(reverse("login"), {"email": email})
+
+    def extraer_token(self):
+        self.assertTrue(mail.outbox)
+        cuerpo = mail.outbox[-1].body
+        coincidencia = re.search(
+            r"/login/enlace/#([A-Za-z0-9_\-]+)",
+            cuerpo,
+        )
+        self.assertIsNotNone(coincidencia)
+        return coincidencia.group(1)
+
+    def test_solicitud_autorizada_crea_token_hasheado_y_envia(self):
+        respuesta = self.solicitar(self.usuario.email)
+
+        self.assertEqual(respuesta.status_code, 200)
+        self.assertContains(
+            respuesta,
+            "Si el correo está registrado y autorizado",
+        )
+        self.assertEqual(len(mail.outbox), 1)
+        self.assertIn("/login/enlace/#", mail.outbox[0].body)
+
+        token = self.extraer_token()
+        registro = MagicLinkToken.objects.get()
+        self.assertNotEqual(registro.token_hash, token)
+        self.assertEqual(
+            registro.token_hash,
+            hashlib.sha256(token.encode("utf-8")).hexdigest(),
+        )
+        self.assertEqual(registro.user, self.usuario)
+        self.assertIsNone(registro.used_at)
+        self.assertGreater(registro.expires_at, timezone.now())
+
+        solicitud = MagicLinkRequest.objects.get()
+        self.assertTrue(solicitud.sent)
+        self.assertEqual(solicitud.user, self.usuario)
+
+    def test_correo_desconocido_misma_respuesta(self):
+        respuesta = self.solicitar("nadie@example.com")
+
+        self.assertEqual(respuesta.status_code, 200)
+        self.assertContains(
+            respuesta,
+            "Si el correo está registrado y autorizado",
+        )
+        self.assertEqual(mail.outbox, [])
+        self.assertFalse(MagicLinkToken.objects.exists())
+        solicitud = MagicLinkRequest.objects.get()
+        self.assertIsNone(solicitud.user)
+        self.assertFalse(solicitud.sent)
+
+    def test_usuario_inactivo_no_recibe_enlace(self):
+        respuesta = self.solicitar(self.inactivo.email)
+
+        self.assertEqual(respuesta.status_code, 200)
+        self.assertEqual(mail.outbox, [])
+        self.assertFalse(MagicLinkToken.objects.exists())
+        self.assertFalse(MagicLinkRequest.objects.get().sent)
+
+    def test_usuario_sin_permiso_no_recibe_enlace(self):
+        respuesta = self.solicitar(self.sin_permiso.email)
+
+        self.assertEqual(respuesta.status_code, 200)
+        self.assertEqual(mail.outbox, [])
+        self.assertFalse(MagicLinkToken.objects.exists())
+
+    def test_respuesta_identica_para_autorizado_y_desconocido(self):
+        autorizado = self.solicitar(self.usuario.email)
+        desconocido = self.solicitar("otro@example.com")
+
+        self.assertEqual(autorizado.status_code, 200)
+        self.assertEqual(desconocido.status_code, 200)
+        self.assertEqual(autorizado.content, desconocido.content)
+
+    def test_get_confirmacion_no_consume(self):
+        self.solicitar(self.usuario.email)
+        token = self.extraer_token()
+
+        respuesta = self.client.get(reverse("magic_link_confirm"))
+        self.assertEqual(respuesta.status_code, 200)
+        self.assertNotIn(token, respuesta.content.decode())
+        self.assertIsNone(MagicLinkToken.objects.get().used_at)
+        self.assertNotIn("_auth_user_id", self.client.session)
+
+        respuesta = self.client.post(
+            reverse("magic_link_redeem"),
+            {"token": token},
+        )
+        self.assertEqual(respuesta.status_code, 302)
+
+    def test_canje_autorizado_inicia_sesion_y_marca_usado(self):
+        self.solicitar(self.usuario.email)
+        token = self.extraer_token()
+
+        respuesta = self.client.post(
+            reverse("magic_link_redeem"),
+            {"token": token},
+        )
+
+        self.assertEqual(respuesta.status_code, 302)
+        self.assertEqual(respuesta.url, reverse("cartografia:index"))
+        self.assertEqual(
+            self.client.session["_auth_user_id"],
+            str(self.usuario.pk),
+        )
+        self.assertIsNotNone(MagicLinkToken.objects.get().used_at)
+
+    def test_reuso_rechazado(self):
+        self.solicitar(self.usuario.email)
+        token = self.extraer_token()
+        self.client.post(reverse("magic_link_redeem"), {"token": token})
+
+        respuesta = self.client.post(
+            reverse("magic_link_redeem"),
+            {"token": token},
+        )
+        self.assertEqual(respuesta.status_code, 400)
+
+    def test_enlace_vencido_rechazado_sin_consumir(self):
+        self.solicitar(self.usuario.email)
+        token = self.extraer_token()
+        registro = MagicLinkToken.objects.get()
+        registro.expires_at = timezone.now() - timedelta(minutes=1)
+        registro.save(update_fields=["expires_at"])
+
+        respuesta = self.client.post(
+            reverse("magic_link_redeem"),
+            {"token": token},
+        )
+        self.assertEqual(respuesta.status_code, 400)
+        self.assertIsNone(MagicLinkToken.objects.get().used_at)
+
+    def test_cuenta_desactivada_al_canjear_rechazada(self):
+        self.solicitar(self.usuario.email)
+        token = self.extraer_token()
+        User.objects.filter(pk=self.usuario.pk).update(
+            is_active=False
+        )
+
+        respuesta = self.client.post(
+            reverse("magic_link_redeem"),
+            {"token": token},
+        )
+        self.assertEqual(respuesta.status_code, 400)
+        self.assertIsNone(MagicLinkToken.objects.get().used_at)
+
+    def test_correo_cambiado_al_canjear_rechazado(self):
+        self.solicitar(self.usuario.email)
+        token = self.extraer_token()
+        User.objects.filter(pk=self.usuario.pk).update(
+            email="cambiado@example.com"
+        )
+
+        respuesta = self.client.post(
+            reverse("magic_link_redeem"),
+            {"token": token},
+        )
+        self.assertEqual(respuesta.status_code, 400)
+
+    def test_sin_token_rechazado(self):
+        respuesta = self.client.post(reverse("magic_link_redeem"), {})
+        self.assertEqual(respuesta.status_code, 400)
+
+    def test_post_sin_csrf_rechazado(self):
+        self.solicitar(self.usuario.email)
+        token = self.extraer_token()
+        cliente = Client(enforce_csrf_checks=True)
+
+        respuesta = cliente.post(
+            reverse("magic_link_redeem"),
+            {"token": token},
+        )
+        self.assertEqual(respuesta.status_code, 403)
+
+        cliente.get(reverse("magic_link_confirm"))
+        csrf = cliente.cookies["csrftoken"].value
+        respuesta = cliente.post(
+            reverse("magic_link_redeem"),
+            {"token": token, "csrfmiddlewaretoken": csrf},
+        )
+        self.assertEqual(respuesta.status_code, 302)
+
+    def test_rate_limit_por_correo(self):
+        with self.settings(MAGIC_LINK_MAX_PER_EMAIL=2):
+            for _ in range(3):
+                respuesta = self.solicitar(self.usuario.email)
+                self.assertEqual(respuesta.status_code, 200)
+
+        self.assertEqual(len(mail.outbox), 2)
+        self.assertEqual(
+            MagicLinkRequest.objects.filter(
+                email=self.usuario.email
+            ).count(),
+            3,
+        )
+
+    def test_rate_limit_por_ip(self):
+        with self.settings(
+            MAGIC_LINK_MAX_PER_EMAIL=10,
+            MAGIC_LINK_MAX_PER_IP=1,
+        ):
+            self.solicitar(self.usuario.email)
+            self.solicitar(self.usuario.email)
+
+        self.assertEqual(len(mail.outbox), 1)
+
+
+@override_settings(**MAGIC_SETTINGS)
+class MagicLinkConcurrentTests(TransactionTestCase):
+    reset_sequences = True
+
+    def setUp(self):
+        mail.outbox = []
+        self.usuario = User.objects.create_user(
+            "concurrente",
+            email="concurrente@example.com",
+            password="x",
+        )
+        self.usuario.user_permissions.add(
+            Permission.objects.get(codename="view_seccion")
+        )
+
+    def extraer_token(self):
+        cuerpo = mail.outbox[-1].body
+        coincidencia = re.search(
+            r"/login/enlace/#([A-Za-z0-9_\-]+)",
+            cuerpo,
+        )
+        self.assertIsNotNone(coincidencia)
+        return coincidencia.group(1)
+
+    def test_canje_simultaneo_solo_uno_gana(self):
+        self.client.post(
+            reverse("login"),
+            {"email": self.usuario.email},
+        )
+        token = self.extraer_token()
+
+        barrera = threading.Barrier(2, timeout=10)
+        resultados = []
+
+        def canjear():
+            close_old_connections()
+            cliente = Client()
+            try:
+                barrera.wait()
+                respuesta = cliente.post(
+                    reverse("magic_link_redeem"),
+                    {"token": token},
+                )
+                resultados.append(respuesta.status_code)
+            except Exception as exc:
+                resultados.append(type(exc).__name__)
+            finally:
+                close_old_connections()
+
+        hilos = [
+            threading.Thread(target=canjear)
+            for _ in range(2)
+        ]
+        for hilo in hilos:
+            hilo.start()
+        for hilo in hilos:
+            hilo.join(timeout=15)
+
+        self.assertEqual(sorted(resultados), [302, 400])
+        self.assertIsNotNone(MagicLinkToken.objects.get().used_at)
+
+
+@override_settings(
+    CSRF_COOKIE_SECURE=False,
+    SESSION_COOKIE_SECURE=False,
+)
+class CartografiaAccessTests(TestCase):
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        cls._tempdir = tempfile.TemporaryDirectory()
+        cls._media_override = override_settings(
+            MEDIA_ROOT=cls._tempdir.name
+        )
+        cls._media_override.enable()
+
+    @classmethod
+    def tearDownClass(cls):
+        cls._media_override.disable()
+        cls._tempdir.cleanup()
+        super().tearDownClass()
+
+    @classmethod
+    def setUpTestData(cls):
+        cls.entidad = Entidad.objects.create(
+            entidad=29,
+            nombre="TLAXCALA",
+        )
+        cls.distrito = Distrito.objects.create(
+            entidad=cls.entidad,
+            distrito=1,
+            tipo=1,
+            cabecera="",
+        )
+        cls.distrito_local = DistritoLocal.objects.create(
+            entidad=cls.entidad,
+            distrito_local=1,
+            cabecera="",
+        )
+        cls.municipio = Municipio.objects.create(
+            entidad=cls.entidad,
+            municipio=1,
+            nombre="MUNICIPIO",
+        )
+        cls.seccion = Seccion.objects.create(
+            entidad=cls.entidad,
+            distrito=cls.distrito,
+            distrito_l=cls.distrito_local,
+            municipio=cls.municipio,
+            seccion=1,
+            tipo=1,
+        )
+
+        cls.permiso_seccion = Permission.objects.get(
+            codename="view_seccion"
+        )
+        cls.permiso_pusinex = Permission.objects.get(
+            codename="view_pusinex"
+        )
+        cls.permiso_paquetes = Permission.objects.get(
+            codename="generate_pusinex_packages"
+        )
+
+        cls.lector = User.objects.create_user(
+            "lector",
+            email="lector@example.com",
+            password="x",
+        )
+        cls.lector.user_permissions.add(
+            cls.permiso_seccion,
+            cls.permiso_pusinex,
+        )
+
+        cls.paquetes = User.objects.create_user(
+            "paquetes",
+            email="paquetes@example.com",
+            password="x",
+        )
+        cls.paquetes.user_permissions.add(
+            cls.permiso_seccion,
+            cls.permiso_pusinex,
+            cls.permiso_paquetes,
+        )
+
+        cls.sin_permiso = User.objects.create_user(
+            "sinpermiso_cartografia",
+            email="sinpermiso-cartografia@example.com",
+            password="x",
+        )
+
+    def setUp(self):
+        media = Path(self._tempdir.name)
+        for ruta in (
+            media / "pusinex" / "pusis" / "0001.pdf",
+            media / "pusinex" / "distrito" / "01.pdf",
+            media / "pusinex" / "municipio" / "001.pdf",
+        ):
+            ruta.parent.mkdir(parents=True, exist_ok=True)
+            ruta.write_bytes(b"%PDF-1.4\n%%EOF\n")
+
+        Pusinex.objects.create(
+            seccion=self.seccion,
+            f_act=date(2026, 1, 1),
+            hojas=1,
+            archivo=SimpleUploadedFile(
+                "plano.pdf",
+                b"%PDF-1.4\n%%EOF\n",
+                content_type="application/pdf",
+            ),
+            user=self.lector,
+        )
+
+    def test_anonimo_redirige_a_login(self):
+        for url in (
+            reverse("cartografia:index"),
+            reverse("cartografia:comunidad_datos", args=[249]),
+            reverse("cartografia:seccion_pdf_psi", args=[1]),
+            reverse("cartografia:seccion_pdf_pusinex", args=[1]),
+            reverse("cartografia:municipio_pdf", args=[1]),
+            reverse("cartografia:distrito_pdf", args=[1]),
+            reverse("cartografia:state_package"),
+            reverse("cartografia:vnm2026_cobertura_package", args=[1]),
+        ):
+            respuesta = self.client.get(url)
+            self.assertEqual(respuesta.status_code, 302, url)
+            self.assertTrue(
+                respuesta.url.startswith("/login/?next="),
+                url,
+            )
+
+    def test_anonimo_media_pusinex_redirige(self):
+        respuesta = self.client.get(
+            "/media/pusinex/pusinex/plano.pdf"
+        )
+        self.assertEqual(respuesta.status_code, 302)
+        self.assertTrue(respuesta.url.startswith("/login/?next="))
+
+    def test_login_publico_y_raiz_anonima(self):
+        respuesta = self.client.get(reverse("login"))
+        self.assertEqual(respuesta.status_code, 200)
+        self.assertContains(respuesta, "Cuadro de Mando Integral")
+
+        respuesta = self.client.get("/")
+        self.assertEqual(respuesta.status_code, 302)
+        self.assertEqual(respuesta.url, reverse("login"))
+
+    def test_sin_permiso_descargas_y_pdfs_403(self):
+        self.client.force_login(self.sin_permiso)
+        for url in (
+            reverse("cartografia:administration"),
+            reverse("cartografia:state_package"),
+            reverse("cartografia:vnm2026_cobertura_package", args=[1]),
+            reverse("cartografia:seccion_pdf_psi", args=[1]),
+            reverse("cartografia:seccion_pdf_pusinex", args=[1]),
+            reverse("cartografia:municipio_pdf", args=[1]),
+            reverse("cartografia:distrito_pdf", args=[1]),
+        ):
+            respuesta = self.client.get(url)
+            self.assertEqual(respuesta.status_code, 403, url)
+
+    def test_lector_pdfs_protegidos(self):
+        self.client.force_login(self.lector)
+        for url in (
+            reverse("cartografia:seccion_pdf_psi", args=[1]),
+            reverse("cartografia:seccion_pdf_pusinex", args=[1]),
+            reverse("cartografia:municipio_pdf", args=[1]),
+            reverse("cartografia:distrito_pdf", args=[1]),
+        ):
+            respuesta = self.client.get(url)
+            self.assertEqual(respuesta.status_code, 200, url)
+            self.assertEqual(
+                respuesta["Content-Type"],
+                "application/pdf",
+                url,
+            )
+            self.assertEqual(
+                respuesta["Cache-Control"],
+                "no-store",
+                url,
+            )
+
+    def test_pdf_con_debug_false(self):
+        self.client.force_login(self.lector)
+        with self.settings(DEBUG=False):
+            respuesta = self.client.get(
+                reverse("cartografia:seccion_pdf_psi", args=[1])
+            )
+        self.assertEqual(respuesta.status_code, 200)
+        self.assertEqual(respuesta["Content-Type"], "application/pdf")
+
+    def test_paquete_estatal_requiere_permiso(self):
+        self.client.force_login(self.sin_permiso)
+        respuesta = self.client.get(
+            reverse("cartografia:state_package")
+        )
+        self.assertEqual(respuesta.status_code, 403)
+
+    def test_paquete_estatal_con_permiso(self):
+        package_dir = (
+            Path(self._tempdir.name) / "pusinex" / "paquetes"
+        )
+        package_dir.mkdir(parents=True, exist_ok=True)
+        package_path = package_dir / "29_pusinex_estatal.zip"
+        package_path.write_bytes(
+            b"PK\x05\x06" + b"\0" * 18
+        )
+
+        self.client.force_login(self.paquetes)
+        with patch.object(
+            cartografia_views,
+            "PACKAGE_DIRECTORY",
+            package_dir,
+        ):
+            respuesta = self.client.get(
+                reverse("cartografia:state_package")
+            )
+
+        self.assertEqual(respuesta.status_code, 200)
+        self.assertEqual(
+            respuesta["Content-Type"],
+            "application/zip",
+        )

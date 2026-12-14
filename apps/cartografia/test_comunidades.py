@@ -1,6 +1,7 @@
 import json
 from datetime import date
 
+from django.contrib.auth.models import Permission, User
 from django.contrib.gis.geos import MultiPolygon, Point, Polygon
 from django.test import TestCase
 from django.urls import reverse
@@ -182,6 +183,18 @@ class ComunidadesBaseTest(TestCase):
                 )
             )
             seccion.save(update_fields=["pe", "ln"])
+
+    def setUp(self):
+        usuario = User.objects.create_user(
+            username="tester",
+            email="tester@example.com",
+            password="tester",
+        )
+        usuario.user_permissions.add(
+            Permission.objects.get(codename="view_seccion"),
+            Permission.objects.get(codename="view_pusinex"),
+        )
+        self.client.force_login(usuario)
 
 
 class ClasificacionTests(ComunidadesBaseTest):

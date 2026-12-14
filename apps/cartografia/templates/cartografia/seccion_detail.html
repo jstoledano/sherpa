@@ -591,7 +591,7 @@
       <form method="dialog"><button class="btn btn-sm btn-circle btn-ghost text-base-content hover:bg-base-300">✕</button></form>
     </div>
     <div class="flex-grow w-full border border-base-300 rounded-box overflow-hidden bg-base-200">
-      <iframe src="/media/pusinex/pusis/{{ seccion.seccion }}.pdf#view=FitH&zoom=page-width" class="w-full h-full block" style="border:0;" loading="eager"></iframe>
+      <iframe src="{% url 'cartografia:seccion_pdf_psi' seccion.pk %}#view=FitH&zoom=page-width" class="w-full h-full block" style="border:0;" loading="eager"></iframe>
     </div>
   </div>
   <form method="dialog" class="modal-backdrop bg-black/40 backdrop-blur-sm"><button>close</button></form>
@@ -605,7 +605,7 @@
       <form method="dialog"><button class="btn btn-sm btn-circle btn-ghost text-base-content hover:bg-base-300">✕</button></form>
     </div>
     <div class="flex-grow w-full border border-base-300 rounded-box overflow-hidden bg-base-200">
-      <iframe src="{{ ultimo_pusinex.archivo.url }}#view=FitH&zoom=page-width" class="w-full h-full block" style="border:0;" loading="eager"></iframe>
+      <iframe src="{% url 'cartografia:seccion_pdf_pusinex' seccion.pk %}#view=FitH&zoom=page-width" class="w-full h-full block" style="border:0;" loading="eager"></iframe>
     </div>
   </div>
   <form method="dialog" class="modal-backdrop bg-black/40 backdrop-blur-sm"><button>close</button></form>

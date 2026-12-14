@@ -23,9 +23,12 @@
 ### Django
 
 - `python manage.py check` → **System check identified no issues (0 silenced).**
-- Migraciones de `cartografia`: `0001` a `0015` aplicadas.
+- Migraciones de `cartografia`: `0001` a `0016` aplicadas.
+- Migración `acceso.0001_initial` aplicada (`MagicLinkRequest`, `MagicLinkToken`).
+- `python manage.py test` → **59 pruebas OK** (acceso, comunidades, límite de localidad).
 - `django-anymail` 15.3 instalado en la imagen.
 - `core` está en `INSTALLED_APPS` para registrar `core/templatetags/{sgc,navbar_tags}.py`.
+- Acceso al CMI por enlace de correo (`apps.acceso`); `/admin/login/` conserva contraseña para administración.
 
 ### Base de datos
 
@@ -52,10 +55,13 @@
 
 ### Servidor
 
-- Gunicorn escuchando en `0.0.0.0:8000`.
-- `/` y `/cartografia/` responden **200**.
+- Gunicorn escuchando en `0.0.0.0:8000`; imagen local reconstruida el 2026-12-14 con el acceso por correo.
+- `/` redirige a `/login/` si no hay sesión; `/cartografia/` exige sesión y redirige a `/login/?next=...`.
+- `/login/` solicita el enlace de correo; `/login/enlace/` muestra el botón sin consumir; `/admin/login/` conserva usuario y contraseña.
+- Verificado en vivo: `/login/` 200, `/login/enlace/` 200, `/cartografia/` 302, `/` 302, `/media/pusinex/...` 302 sin sesión, GET a `/login/enlace/entrar/` 405.
 - `/cartografia/` incluye una URL de CARTO con API key no vacía y Leaflet.
 - El servidor actual se levantó con `ALLOWED_HOSTS=*` y con `POSTGRES_PASSWORD=sherpa` para usar el volumen local existente.
+- En producción el router de Traefik debe permanecer desactivado hasta validar el piloto; ver `docs/PRODUCCION.md`.
 
 ---
 
@@ -72,6 +78,7 @@ sherpa/
 │   └── templatetags/{sgc,navbar_tags}.py
 ├── apps/
 │   ├── __init__.py
+│   ├── acceso/               # Enlace de acceso por correo, rate limit y canje
 │   ├── cartografia/
 │   │   ├── models.py
 │   │   ├── urls.py
@@ -250,6 +257,18 @@ Si se parte de una base vacía, los datos se cargan con los comandos de la secci
 |---|---|
 | `CARTO_BASEMAPS_API_KEY` | Basemaps de CARTO; se expone al navegador |
 
+### Acceso por enlace de correo
+
+| Variable | Valor por defecto | Uso |
+|---|---|---|
+| `MAGIC_LINK_TTL_MINUTES` | `15` | Vigencia del enlace |
+| `MAGIC_LINK_WINDOW_MINUTES` | `15` | Ventana del rate limit |
+| `MAGIC_LINK_MAX_PER_EMAIL` | `5` | Solicitudes por correo en la ventana |
+| `MAGIC_LINK_MAX_PER_IP` | `20` | Solicitudes por IP en la ventana |
+| `MAGIC_LINK_REQUIRED_PERMISSION` | `cartografia.view_seccion` | Permiso mínimo para recibir enlace |
+| `SESSION_COOKIE_SECURE` | `not DEBUG` | Cookie de sesión solo HTTPS en producción |
+| `CSRF_COOKIE_SECURE` | `not DEBUG` | Cookie CSRF solo HTTPS en producción |
+
 ### GeoDjango opcionales
 
 | Variable | Uso |
@@ -424,6 +443,24 @@ Para producción hay que incorporar esa CA a la imagen (`update-ca-certificates`
 3. Pasar esas variables en `compose.yaml`.
 4. Usar `EMAIL_USE_TLS=True` para el puerto 587.
 
+### Enlace de acceso por correo
+
+- App `apps.acceso`; modelos `MagicLinkRequest` y `MagicLinkToken`.
+- `/login/` solicita el enlace; `/login/enviado/` muestra el mensaje genérico.
+- El enlace es `/login/enlace/#<token>`: el token va en el fragmento y no llega al servidor en el GET.
+- `GET /login/enlace/` solo muestra el botón **Entrar al Cuadro de Mando**; no consume.
+- `POST /login/enlace/entrar/` con CSRF canjea el token, lo marca usado y abre la sesión de Django.
+- El token se guarda solo como SHA-256; el canje usa `select_for_update` dentro de una transacción para impedir dos usos simultáneos.
+- Autorización: usuario activo, correo único entre usuarios activos y permiso `MAGIC_LINK_REQUIRED_PERMISSION` (`cartografia.view_seccion` por defecto). Se vuelve a comprobar al canjear.
+- Rate limit por correo e IP con `MagicLinkRequest`; el mensaje de respuesta no revela si el correo existe.
+- El correo desactiva el tracking de clics/aperturas de Mailgun para no reescribir el enlace.
+- El middleware `CartografiaLoginRequiredMiddleware` exige sesión en `/cartografia/` y `/media/pusinex/`.
+- PDFs de sección, distrito y municipio se sirven por vistas protegidas (`cartografia.view_seccion` / `cartografia.view_pusinex`); no se sirve `/media/` directamente.
+- Las descargas PUSINEX exigen `cartografia.generate_pusinex_packages`; las VNM exigen `cartografia.view_seccion`.
+- Comando de mantenimiento: `python manage.py limpiar_acceso --dias 7`.
+- El piloto se hará con un buzón alternativo autorizado; la entrega a `ine.mx` está pendiente de confirmar.
+- Detalle de despliegue, piloto, activación y reversión: `docs/PRODUCCION.md`.
+
 ---
 
 ## 8. Mapas / CARTO
@@ -452,21 +489,19 @@ Para producción hay que incorporar esa CA a la imagen (`update-ca-certificates`
 
 ## 10. Pendientes y advertencias
 
-1. **Commit/push antes de cambiar de equipo.** Hay cambios sin commit; revisa `git status`.
-2. **Agregar `sherpa` al compose compartido** (`docs/infra/docker-compose.yml` es solo una copia de referencia). No se ha modificado. Cuando el usuario lo indique:
-   - Red `web-proxy`.
-   - Traefik con `Host(\`sgc.tlax.net\`)`.
-   - Entrypoint `websecure`, TLS, `certresolver=letsencrypt`.
-   - Puerto interno `8000`.
-   - Variables desde el archivo de entorno.
+1. **Commit/push antes de cambiar de equipo.** Hay cambios sin commit; revisa `git status`. Esta entrega no hizo commit ni push.
+2. **Agregar `sherpa` al compose compartido** (`docs/infra/docker-compose.yml` es solo una copia de referencia). El fragmento está en `docs/infra/sherpa.compose.fragment.yml`; no se ha modificado el Compose compartido. Mantener el router de Traefik desactivado hasta validar el piloto.
 3. **Alinear la contraseña de PostgreSQL** del `.sherpa_env` con el volumen de producción. El volumen local usa `sherpa`.
-4. **CA de Cloudflare Gateway** para que el contenedor pueda enviar por Mailgun API/SMTP.
-5. **Catálogo `Comunidad`**: su carga es manual. En una base nueva hay que recrearlo antes de cargar manzanas.
-6. **Bootstrap de Distrito/DistritoLocal**: `actualizar_distrito` y `actualizar_distrito_local` requieren filas preexistentes. En una base nueva, `actualizar_mge` falla en el doctor de sección si no se siembran antes esos modelos. En este equipo se sembraron desde las capas; no hay management command para ello. Documentar/crear un bootstrap si se va a desplegar desde cero.
-7. **Sin pruebas automatizadas.** Solo se ha usado `manage.py check` y verificaciones manuales. Falta suite de tests.
-8. **Plantillas legacy** con URLs sin namespace (`create`, `municipio`, `vnm`, etc.) que no están activas, pero fallarían si se incluyen.
-9. **`data/` no está en git**. Copiar `data/29` y `data/pe_lne` o restaurar el dump de la BD.
-10. **El archivo `.sherpa_env` usa `export`**. `docker compose --env-file` y `systemd EnvironmentFile` pueden no interpretarlo; usar `source` o un archivo plano.
+4. **Crear un `sherpa.env` plano** desde `/home/javier/.sherpa_env` (`export` no es compatible con `env_file` de Compose).
+5. **CA de Cloudflare Gateway** para que el contenedor pueda enviar por Mailgun API/SMTP.
+6. **Piloto con buzón alternativo** (`javier@toledano.org` o `toledano.mx@gmail.com`). Confirmar después la entrega a `ine.mx`.
+7. **Catálogo `Comunidad`**: su carga es manual. En una base nueva hay que recrearlo antes de cargar manzanas.
+8. **Bootstrap de Distrito/DistritoLocal**: `actualizar_distrito` y `actualizar_distrito_local` requieren filas preexistentes. En una base nueva, `actualizar_mge` falla en el doctor de sección si no se siembran antes esos modelos. En este equipo se sembraron desde las capas; no hay management command para ello. Documentar/crear un bootstrap si se va a desplegar desde cero.
+9. **Plantillas legacy** con URLs sin namespace (`create`, `municipio`, `vnm`, etc.) que no están activas, pero fallarían si se incluyen.
+10. **`data/` no está en git**. Copiar `data/29` y `data/pe_lne` o restaurar el dump de la BD.
+11. **Servidor local** ya reconstruido con el acceso por correo; si se modifican archivos, reconstruir/recargar (`docker compose up -d --build web`).
+12. **Limpieza periódica** de solicitudes/tokens antiguos: programar `python manage.py limpiar_acceso`.
+13. **Redirección de la intranet anterior** a `sgc.tlax.net`: fuera de esta entrega.
 
 ---
 
@@ -480,6 +515,18 @@ Para producción hay que incorporar esa CA a la imagen (`update-ca-certificates`
 - `.gitignore`, `README.md`, `.env.example`.
 - `manage.py check` OK.
 - Se eliminó el virtualenv local y se pasó todo a Docker.
+
+### 2026-12-14
+
+- Acceso por enlace de correo (`apps.acceso`), modelos `MagicLinkRequest` y `MagicLinkToken`, migración `acceso.0001_initial`.
+- Solicitud genérica, token hasheado, enlace con fragmento, confirmación GET sin consumo y canje POST atómico con CSRF.
+- Rate limit por correo/IP y comando `limpiar_acceso`.
+- Middleware de sesión obligatoria para `/cartografia/` y `/media/pusinex/`.
+- PDFs de sección/distrito/municipio por vistas protegidas; se quitaron iframes de `/media/` y el servicio directo de media.
+- Permisos en Administración, descargas PUSINEX y VNM 2026.
+- 59 pruebas OK, incluyendo canje simultáneo, expiración, reuso, cuenta inactiva, CSRF, rate limit y accesos anónimos.
+- Fragmento de Compose compartido en `docs/infra/sherpa.compose.fragment.yml` y guía en `docs/PRODUCCION.md`; router de Traefik desactivado hasta el piloto.
+- El servidor local se reconstruyó y se verificó en vivo; los cambios están en la copia de desarrollo sin commit.
 
 ### 2026-12-11
 
@@ -499,7 +546,10 @@ Para producción hay que incorporar esa CA a la imagen (`update-ca-certificates`
 
 ## 12. Archivos clave
 
-- `core/settings.py` — configuración Django, DB, correo, CARTO, GeoDjango.
+- `core/settings.py` — configuración Django, DB, correo, CARTO, GeoDjango y acceso.
+- `apps/acceso/` — solicitud de enlace, confirmación GET, canje POST, modelos y pruebas.
+- `docs/infra/sherpa.compose.fragment.yml` — fragmento para el Compose compartido (router desactivado).
+- `docs/PRODUCCION.md` — despliegue, piloto, activación, reversión y comprobaciones.
 - `compose.yaml` — stack local.
 - `Dockerfile` / `entrypoint.sh` — imagen y arranque.
 - `.env.example` — plantilla de variables.

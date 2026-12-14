@@ -37,6 +37,7 @@ INSTALLED_APPS = [
     "django_filters",
     "anymail",
     "core",
+    "apps.acceso",
     "apps.cartografia.apps.CartografiaConfig",
 ]
 
@@ -47,6 +48,7 @@ MIDDLEWARE = [
     "django.middleware.common.CommonMiddleware",
     "django.middleware.csrf.CsrfViewMiddleware",
     "django.contrib.auth.middleware.AuthenticationMiddleware",
+    "apps.cartografia.middleware.CartografiaLoginRequiredMiddleware",
     "django.contrib.messages.middleware.MessageMiddleware",
     "django.middleware.clickjacking.XFrameOptionsMiddleware",
 ]
@@ -105,6 +107,28 @@ DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 LOGIN_URL = "/login/"
 LOGIN_REDIRECT_URL = "cartografia:index"
 LOGOUT_REDIRECT_URL = "index"
+
+SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
+SESSION_COOKIE_SECURE = env_bool("SESSION_COOKIE_SECURE", not DEBUG)
+CSRF_COOKIE_SECURE = env_bool("CSRF_COOKIE_SECURE", not DEBUG)
+SECURE_REFERRER_POLICY = "same-origin"
+
+MAGIC_LINK_TTL_MINUTES = int(
+    os.environ.get("MAGIC_LINK_TTL_MINUTES", "15")
+)
+MAGIC_LINK_WINDOW_MINUTES = int(
+    os.environ.get("MAGIC_LINK_WINDOW_MINUTES", "15")
+)
+MAGIC_LINK_MAX_PER_EMAIL = int(
+    os.environ.get("MAGIC_LINK_MAX_PER_EMAIL", "5")
+)
+MAGIC_LINK_MAX_PER_IP = int(
+    os.environ.get("MAGIC_LINK_MAX_PER_IP", "20")
+)
+MAGIC_LINK_REQUIRED_PERMISSION = os.environ.get(
+    "MAGIC_LINK_REQUIRED_PERMISSION",
+    "cartografia.view_seccion",
+)
 
 CARTO_BASEMAPS_API_KEY = os.environ.get("CARTO_BASEMAPS_API_KEY", "")
 
