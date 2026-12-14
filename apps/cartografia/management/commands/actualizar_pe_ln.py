@@ -3,12 +3,14 @@ from collections import Counter
 from datetime import datetime
 from pathlib import Path
 
+from django.conf import settings
 from django.core.management.base import BaseCommand, CommandError
 from django.db import transaction
 from django.db.models import Sum
 from django.utils import timezone
 from openpyxl import load_workbook
 
+from apps.cartografia.comunidades import resumen_secciones
 from apps.cartografia.models import (
     Distrito,
     DistritoLocal,
@@ -88,6 +90,9 @@ class Command(BaseCommand):
                 raise CommandError("No hay registros válidos para procesar.")
 
             result = self._apply_rows(rows, cut_date, incidences)
+            mal_referenciados_path = self._write_mal_referenciados_report(
+                cut_date
+            )
             report.extend(
                 self._success_report(
                     files,
@@ -96,6 +101,12 @@ class Command(BaseCommand):
                     result,
                     incidences,
                 )
+            )
+            report.extend(
+                [
+                    f"Reporte de mal referenciados: {mal_referenciados_path}",
+                    "",
+                ]
             )
             report_path = self._write_report(
                 directory,
@@ -115,13 +126,19 @@ class Command(BaseCommand):
                 f"Sin cambios: {result['localities_unchanged']:,}"
             )
             self.stdout.write(
-                "Residuales de sección: "
+                "Mal referenciados: "
                 f"{result['residuals']:,} | "
                 f"PE: {result['residual_pe']:,} | "
                 f"LN: {result['residual_ln']:,}"
             )
             self.stdout.write(
                 f"Incidencias: {len(incidences):,}"
+            )
+            self.stdout.write(
+                self.style.SUCCESS(
+                    f"Reporte de mal referenciados: "
+                    f"{mal_referenciados_path}"
+                )
             )
             self.stdout.write(
                 self.style.SUCCESS(f"Reporte: {report_path}")
@@ -780,6 +797,71 @@ class Command(BaseCommand):
             "entities": len(entities),
         }
 
+    def _write_mal_referenciados_report(self, cut_date):
+        diferenciadas = {
+            resumen["seccion"]["id"]
+            for resumen in resumen_secciones()
+            if resumen["requiere_diferenciados"]
+        }
+
+        filas = list(
+            PelnResidualSeccion.objects.filter(
+                fecha_corte=cut_date,
+                seccion_id__in=diferenciadas,
+            )
+            .select_related("seccion")
+            .order_by("seccion_id", "localidad", "manzana")
+        )
+
+        generado = timezone.localtime()
+        docs_dir = Path(settings.BASE_DIR) / "docs"
+        docs_dir.mkdir(parents=True, exist_ok=True)
+
+        filename = (
+            f"reporte_mal_referenciados_{cut_date.isoformat()}_"
+            f"{generado:%Y%m%d-%H%M%S}.txt"
+        )
+        path = docs_dir / filename
+
+        lines = [
+            "REPORTE DE MAL REFERENCIADOS",
+            "=" * 60,
+            f"Fecha de corte: {cut_date:%Y-%m-%d}",
+            f"Generado: {generado:%Y-%m-%d %H:%M:%S %Z}",
+            (
+                "Secciones con listados diferenciados: "
+                f"{len(diferenciadas)}"
+            ),
+            f"Total de mal referenciados: {len(filas)}",
+            "",
+            (
+                "Sección.Localidad.Manzana | PE | LN | Motivo | "
+                "Archivo:Fila | EDMSLM"
+            ),
+            "-" * 60,
+        ]
+
+        if not filas:
+            lines.append(
+                "Sin mal referenciados en las secciones diferenciadas."
+            )
+        else:
+            for fila in filas:
+                lines.append(
+                    f"{fila.seccion_id:04d}."
+                    f"{fila.localidad:04d}."
+                    f"{fila.manzana:04d} | "
+                    f"{fila.padron} | "
+                    f"{fila.lista_nominal} | "
+                    f"{fila.motivo} | "
+                    f"{fila.archivo}:{fila.fila} | "
+                    f"{fila.edmslm}"
+                )
+
+        lines.append("")
+        path.write_text("\n".join(lines), encoding="utf-8")
+        return path
+
     def _success_report(
         self,
         files,
@@ -805,9 +887,9 @@ class Command(BaseCommand):
                 "Localidades puntuales sin cambios: "
                 f"{result['localities_unchanged']}"
             ),
-            f"Residuales de sección: {result['residuals']}",
-            f"PE residual: {result['residual_pe']}",
-            f"LN residual: {result['residual_ln']}",
+            f"Mal referenciados: {result['residuals']}",
+            f"PE mal referenciados: {result['residual_pe']}",
+            f"LN mal referenciados: {result['residual_ln']}",
             f"Registros actualizados: {result['updated']}",
             f"Registros sin cambios: {result['unchanged']}",
             f"Incidencias: {len(incidences)}",

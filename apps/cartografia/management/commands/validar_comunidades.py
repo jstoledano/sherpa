@@ -91,7 +91,7 @@ class Command(BaseCommand):
                 f"S{s['id']:04d} | grupos={r['grupos']} "
                 f"constitucionales={r['constitucionales_count']} "
                 f"usos={r['usos_count']} 999={int(r['sin_comunidad'])} "
-                f"LN={r['ln']} residualLN={r['residual_ln']}"
+                f"LN={r['ln']} malReferenciadosLN={r['residual_ln']}"
             )
 
         sin_999 = self._seleccion_sin_999()
@@ -234,7 +234,7 @@ class Command(BaseCommand):
             **filtro_residual
         ).aggregate(pe=Sum("padron"), ln=Sum("lista_nominal"))
         self.stdout.write(
-            f"    residual PE={residuales['pe'] or 0} "
+            f"    mal referenciados PE={residuales['pe'] or 0} "
             f"LN={residuales['ln'] or 0}"
         )
         self.stdout.write(

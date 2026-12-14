@@ -1672,3 +1672,138 @@ def revisar_manzana(raiz_bged):
         )
 
     return resultado
+
+
+def revisar_limite_localidad(raiz_bged):
+    resultado = {
+        "capa": "limite_localidad",
+        "apto": True,
+        "comprobaciones": [],
+        "errores": [],
+    }
+
+    shape = ruta_capa(
+        raiz_bged,
+        "limite_localidad",
+    )
+    base = shape.with_suffix("")
+
+    archivos = {
+        ".shp": base.with_suffix(".shp"),
+        ".shx": base.with_suffix(".shx"),
+        ".dbf": base.with_suffix(".dbf"),
+        ".prj": base.with_suffix(".prj"),
+    }
+
+    for extension, ruta in archivos.items():
+        existe = ruta.exists()
+
+        resultado["comprobaciones"].append(
+            {
+                "prueba": f"Archivo {extension}",
+                "ok": existe,
+                "detalle": str(ruta),
+            }
+        )
+
+        if not existe:
+            resultado["apto"] = False
+            resultado["errores"].append(
+                f"Falta el archivo requerido: {ruta}"
+            )
+
+    if not resultado["apto"]:
+        return resultado
+
+    try:
+        ds = DataSource(str(shape))
+    except Exception as exc:
+        resultado["apto"] = False
+        resultado["errores"].append(
+            f"No fue posible abrir el shapefile: {exc}"
+        )
+        return resultado
+
+    if len(ds) != 1:
+        resultado["apto"] = False
+        resultado["errores"].append(
+            f"Se esperaba una capa y se encontraron {len(ds)}."
+        )
+        return resultado
+
+    layer = ds[0]
+    cantidad = len(layer)
+
+    resultado["comprobaciones"].append(
+        {
+            "prueba": "Cantidad de registros",
+            "ok": cantidad > 0,
+            "detalle": cantidad,
+        }
+    )
+
+    if cantidad == 0:
+        resultado["apto"] = False
+        resultado["errores"].append(
+            "La capa de límite de localidad no contiene registros."
+        )
+
+    campos = set(layer.fields)
+    faltantes = _campos_faltantes("limite_localidad", campos)
+
+    resultado["comprobaciones"].append(
+        {
+            "prueba": "Campos obligatorios",
+            "ok": not faltantes,
+            "detalle": sorted(campos),
+        }
+    )
+
+    if faltantes:
+        resultado["apto"] = False
+        resultado["errores"].append(
+            "Faltan campos obligatorios: "
+            + ", ".join(sorted(faltantes))
+        )
+
+    srid = layer.srs.srid if layer.srs else None
+
+    resultado["comprobaciones"].append(
+        {
+            "prueba": "SRID",
+            "ok": srid == 32614,
+            "detalle": srid,
+        }
+    )
+
+    if srid != 32614:
+        resultado["apto"] = False
+        resultado["errores"].append(
+            f"Se esperaba EPSG:32614 y se encontró {srid}."
+        )
+
+    geometrias_invalidas = 0
+
+    for feature in layer:
+        geom = feature.geom.geos
+        geom.srid = 32614
+
+        if geom.geom_type not in ("Polygon", "MultiPolygon"):
+            geometrias_invalidas += 1
+
+    resultado["comprobaciones"].append(
+        {
+            "prueba": "Geometrías de área",
+            "ok": geometrias_invalidas == 0,
+            "detalle": geometrias_invalidas,
+        }
+    )
+
+    if geometrias_invalidas:
+        resultado["apto"] = False
+        resultado["errores"].append(
+            f"Se encontraron {geometrias_invalidas} "
+            "geometrías que no son Polygon/MultiPolygon."
+        )
+
+    return resultado

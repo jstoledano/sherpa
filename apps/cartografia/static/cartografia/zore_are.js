@@ -371,43 +371,82 @@
     });
   }
 
+  function activarPestana(id) {
+    const tablist = document.querySelector('[role="tablist"]');
+    if (!tablist) return;
+    const parent = tablist.parentElement;
+    const paneles = Array.from(parent.children).filter(
+      (elemento) => elemento.getAttribute("role") === "tabpanel"
+    );
+    tablist.querySelectorAll('[role="tab"]').forEach((tab) => {
+      tab.classList.toggle("tab-active", tab.dataset.tabTarget === id);
+    });
+    paneles.forEach((panel) => {
+      const activo = panel.id === id;
+      panel.hidden = !activo;
+      panel.style.display = activo ? "" : "none";
+    });
+  }
+  window.activarPestana = activarPestana;
+
+  function prepararPestanasEstaticas() {
+    const tablist = document.querySelector('[role="tablist"]');
+    if (!tablist) return;
+    const parent = tablist.parentElement;
+    const paneles = Array.from(parent.children).filter(
+      (elemento) => elemento.getAttribute("role") === "tabpanel"
+    );
+    const tabs = Array.from(tablist.querySelectorAll('[role="tab"]'));
+
+    tabs.forEach((tab, indice) => {
+      const panel = paneles[indice];
+      if (!panel) return;
+      if (!panel.id) panel.id = "panel-expediente-" + indice;
+      if (!tab.dataset.tabTarget) tab.dataset.tabTarget = panel.id;
+      if (!tab.dataset.tabListener) {
+        tab.dataset.tabListener = "1";
+        tab.addEventListener("click", () => {
+          activarPestana(tab.dataset.tabTarget);
+        });
+      }
+    });
+  }
+
   function instalarPestana(datosLista) {
+    prepararPestanasEstaticas();
+
     const tablist = document.querySelector('[role="tablist"]');
     if (!tablist) return null;
     const parent = tablist.parentElement;
-    const panelPrevio = Array.from(parent.children).find(x => x.getAttribute("role") === "tabpanel");
-    const tabPrevio = tablist.querySelector('[role="tab"]');
-    if (!panelPrevio || !tabPrevio) return null;
+    const paneles = Array.from(parent.children).filter(
+      (elemento) => elemento.getAttribute("role") === "tabpanel"
+    );
+    const panelPrevio = paneles[paneles.length - 1];
+    if (!panelPrevio) return null;
+
     const button = document.createElement("button");
     button.type = "button";
     button.setAttribute("role", "tab");
     button.className = "tab gap-2";
     button.textContent = "ZORE y ARE";
+    button.dataset.tabTarget = "panel-zore-are";
     tablist.append(button);
+
     const panel = document.createElement("div");
+    panel.id = "panel-zore-are";
     panel.setAttribute("role", "tabpanel");
     panel.className = "rounded-b-box border border-t-0 border-base-300 bg-base-100 p-6";
     panel.hidden = true;
     panel.style.display = "none";
     panelPrevio.insertAdjacentElement("afterend", panel);
+
     button.addEventListener("click", () => {
-      tabPrevio.classList.remove("tab-active");
-      button.classList.add("tab-active");
-      panelPrevio.style.display = "none";
-      panel.style.display = "block";
-      panel.hidden = false;
+      activarPestana("panel-zore-are");
       datosLista().then(datos => vistaResumen(panel, datos)).catch(() => {
         panel.textContent = "No fue posible consultar las asignaciones.";
       });
     });
-    tabPrevio.addEventListener("click", () => {
-      tabPrevio.classList.add("tab-active");
-      button.classList.remove("tab-active");
-      panelPrevio.style.display = "";
-      panel.style.display = "none";
-      panel.hidden = true;
-    });
-    tabPrevio.tabIndex = 0;
+
     return panel;
   }
 

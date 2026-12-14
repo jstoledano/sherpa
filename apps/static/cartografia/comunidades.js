@@ -256,12 +256,14 @@
     const capaSecciones = L.layerGroup();
     const capaMunicipios = L.layerGroup();
     const capaVecinas = L.layerGroup();
+    const capaLimiteLocalidad = L.layerGroup();
 
     overlays["Manzanas de la comunidad"] = capaManzanasComunidad;
     overlays["Localidades"] = capaLocalidadesComunidad;
     overlays["Secciones"] = capaSecciones;
     overlays["Municipios"] = capaMunicipios;
     overlays["Manzanas vecinas"] = capaVecinas;
+    overlays["Límite de localidad"] = capaLimiteLocalidad;
 
     fetch(url, { credentials: "same-origin" })
       .then(function (respuesta) {
@@ -292,6 +294,34 @@
           },
           interactive: false,
         }).addTo(capaMunicipios);
+
+        if (
+          datos.limites_localidad &&
+          datos.limites_localidad.features.length
+        ) {
+          L.geoJSON(datos.limites_localidad, {
+            style: {
+              color: "#f97316",
+              weight: 4,
+              dashArray: "10 6",
+              fillOpacity: 0,
+              opacity: 0.95,
+            },
+            onEachFeature: function (feature, layer) {
+              const props = feature.properties;
+              const clave =
+                props.clave ||
+                props.municipio + "." + props.localidad;
+              layer.bindPopup(
+                "Límite de localidad " +
+                  clave +
+                  (props.nombre ? "<br>" + props.nombre : "")
+              );
+            },
+          }).addTo(capaLimiteLocalidad);
+
+          capaLimiteLocalidad.addTo(map);
+        }
 
         capaManzanasComunidad.addTo(map);
         capaLocalidadesComunidad.addTo(map);
@@ -329,6 +359,7 @@
         secciones: capaSecciones,
         municipios: capaMunicipios,
         vecinas: capaVecinas,
+        limite_localidad: capaLimiteLocalidad,
       },
       cargarVecinas: function () {
         if (capaVecinas.getLayers().length) return;

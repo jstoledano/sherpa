@@ -81,6 +81,11 @@
   <div class="grid gap-6 lg:grid-cols-12">
     <div class="lg:col-span-8">
       <div id="map" class="h-[650px] w-full rounded-box border border-base-300 relative z-[1]"></div>
+      <p class="text-xs text-base-content/60 mt-2">
+        La capa “Límite de localidad” solo se muestra para secciones con listados
+        diferenciados. El límite puede abarcar más de una sección y no cubre
+        localidades puntuales.
+      </p>
     </div>
 
     <aside class="lg:col-span-4">
@@ -96,14 +101,14 @@
               <div class="stat-value text-base">{{ datos.distritos|join:", "|default:"—" }}</div>
             </div>
             <div class="stat px-4 py-3">
-              <div class="stat-title text-xs uppercase font-bold tracking-wider opacity-60">Residual de secciones</div>
+              <div class="stat-title text-xs uppercase font-bold tracking-wider opacity-60">Mal Referenciados</div>
               <div class="stat-value text-base">PE {{ datos.residual_pe|intcomma }} · LN {{ datos.residual_ln|intcomma }}</div>
               <div class="stat-desc">No atribuible a una comunidad</div>
             </div>
           </div>
 
           <div class="alert bg-base-200/70 border-base-300 text-xs">
-            Los totales de la comunidad suman únicamente manzanas y localidades con esta comunidad identificada. Los residuales de sección se informan aparte y no se reparten por suposición geográfica.
+            Los totales de la comunidad suman únicamente manzanas y localidades con esta comunidad identificada. Los mal referenciados se informan aparte y no se reparten por suposición geográfica.
           </div>
         </div>
       </div>

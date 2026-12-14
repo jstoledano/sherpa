@@ -104,6 +104,22 @@ CAPAS = {
             "tipo_manza",
         },
     },
+    "limite_localidad": {
+        "carpeta": "limite_localidad",
+        "archivo": "limite_localidad.shp",
+        "campos_obligatorios": {
+            "municipio",
+            "localidad",
+            "nombre",
+        },
+        "campos_opcionales": {
+            "id",
+            "entidad",
+            "tipo",
+            "cabecera",
+            "control",
+        },
+    },
 }
 
 
@@ -135,6 +151,14 @@ CANDIDATOS_PLANOS = {
         "MANZANAS.shp",
         "manzana_comunidades.shp",
         "manzana/manzana_comunidades.shp",
+    ),
+    "limite_localidad": (
+        "LIMITE_LOCALIDAD.shp",
+        "limite_localidad.shp",
+        "limite_localidad/LIMITE_LOCALIDAD.shp",
+        "limite_localidad/limite_localidad.shp",
+        "LIMITE_LOCALIDAD/LIMITE_LOCALIDAD.shp",
+        "LIMITE_LOCALIDAD/limite_localidad.shp",
     ),
 }
 

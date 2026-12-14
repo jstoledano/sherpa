@@ -46,6 +46,7 @@ services:
     volumes:
       - sherpa-staticfiles:/app/staticfiles
       - sherpa-media:/app/apps/media
+      - ./docs:/app/docs
 
 volumes:
   sherpa-pgdata:

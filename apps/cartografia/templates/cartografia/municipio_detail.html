@@ -116,9 +116,12 @@
 
   <div role="tablist" class="tabs tabs-lift tabs-xl">
 
-    <a
+    <button
+      type="button"
       role="tab"
       class="tab tab-active gap-2"
+      data-tab-target="panel-secciones"
+      onclick="activarPestana('panel-secciones')"
     >
 <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round" class="icon icon-tabler icons-tabler-outline icon-tabler-map-check">
 	<path stroke="none" d="M0 0h24v24H0z" fill="none" />
@@ -133,11 +136,31 @@
       <span class="badge badge-sm badge-outline">
         {{ secciones_conteo }}
       </span>
-    </a>
+    </button>
+
+    <button
+      type="button"
+      role="tab"
+      class="tab gap-2"
+      data-tab-target="panel-comunidades"
+      onclick="activarPestana('panel-comunidades')"
+    >
+      <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round" class="size-6">
+        <path stroke="none" d="M0 0h24v24H0z" fill="none" />
+        <path d="M8 9l5 5v7h-5v-4m0 4h-5v-7l5 -5m1 1v-6a1 1 0 0 1 1 -1h10a1 1 0 0 1 1 1v17h-8" />
+        <path d="M13 7l0 .01" />
+        <path d="M17 7l0 .01" />
+        <path d="M17 11l0 .01" />
+        <path d="M17 15l0 .01" />
+      </svg>
+      <span>Comunidades</span>
+      <span class="badge badge-sm badge-outline">{{ comunidades_municipio|length }}</span>
+    </button>
 
   </div>
 
   <div
+    id="panel-secciones"
     role="tabpanel"
     class="rounded-b-box border border-t-0 border-base-300 bg-base-100 p-6"
   >
@@ -228,6 +251,60 @@
 
     </div>
 
+  </div>
+
+  <div
+    id="panel-comunidades"
+    role="tabpanel"
+    class="rounded-b-box border border-t-0 border-base-300 bg-base-100 p-6"
+    hidden
+    style="display: none;"
+  >
+    <div class="overflow-x-auto">
+      <table class="table table-zebra table-sm w-full">
+        <thead>
+          <tr>
+            <th>Comunidad</th>
+            <th>Tipo</th>
+            <th class="text-right">Secciones</th>
+            <th class="text-right">Manzanas</th>
+            <th class="text-right">PE</th>
+            <th class="text-right">LN</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for comunidad in comunidades_municipio %}
+            <tr>
+              <td>
+                <a href="{{ comunidad.url }}" class="link link-primary inline-flex items-baseline gap-2">
+                  <span class="font-mono text-xs text-base-content/60">{{ comunidad.id_comunidad|stringformat:"03d" }}</span>
+                  {{ comunidad.nombre }}
+                </a>
+              </td>
+              <td>
+                {% if comunidad.tipo_eleccion == 1 %}
+                  <span class="badge badge-primary badge-sm">{{ comunidad.tipo_badge }}</span>
+                {% elif comunidad.tipo_eleccion == 2 %}
+                  <span class="badge badge-secondary badge-sm">{{ comunidad.tipo_badge }}</span>
+                {% else %}
+                  <span class="badge badge-ghost badge-sm">{{ comunidad.tipo_badge }}</span>
+                {% endif %}
+              </td>
+              <td class="text-right">{{ comunidad.secciones|intcomma }}</td>
+              <td class="text-right">{{ comunidad.manzanas|intcomma }}</td>
+              <td class="text-right">{{ comunidad.pe|intcomma }}</td>
+              <td class="text-right">{{ comunidad.ln|intcomma }}</td>
+            </tr>
+          {% empty %}
+            <tr>
+              <td colspan="6" class="py-8 text-center text-sm text-base-content/60">
+                No hay comunidades registradas en este municipio.
+              </td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
   </div>
 
 </div>

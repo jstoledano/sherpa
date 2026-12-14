@@ -1,5 +1,13 @@
 from django.contrib import admin
-from .models import Entidad, Distrito, DistritoLocal, Municipio, Seccion, Pusinex
+from .models import (
+    Entidad,
+    Distrito,
+    DistritoLocal,
+    LimiteLocalidad,
+    Municipio,
+    Seccion,
+    Pusinex,
+)
 
 
 class PusinexInline(admin.TabularInline):
@@ -37,6 +45,7 @@ admin.site.register(Distrito)
 admin.site.register(DistritoLocal)
 admin.site.register(Municipio)
 admin.site.register(Seccion, SeccionAdmin)
+admin.site.register(LimiteLocalidad)
 
 # Administracion reservada de ZORE/ARE
 from . import zore_are_admin  # noqa: F401

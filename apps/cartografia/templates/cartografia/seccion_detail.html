@@ -64,6 +64,10 @@
 
     <div class="lg:col-span-8">
       <div id="map" class="w-full h-[650px] rounded-box border border-base-300 relative z-[1]"></div>
+      <p class="text-xs text-base-content/60 mt-2">
+        La capa “Límite de localidad” cubre manzanas; no cubre localidades puntuales.
+        Está desactivada por defecto; actívala desde el control de capas.
+      </p>
     </div>
 
     <div class="lg:col-span-4">
@@ -306,7 +310,7 @@
           <span>PE sección <strong class="text-base-content">{{ resumen_comunidades.pe|intcomma }}</strong></span>
           <span>Atribuible a comunidades <strong class="text-base-content">{{ resumen_comunidades.pe_comunidades|intcomma }}</strong></span>
           <span>Sin comunidad <strong class="text-base-content">{{ resumen_comunidades.pe_sin_comunidad|intcomma }}</strong></span>
-          <span>Residual <strong class="text-base-content">{{ resumen_comunidades.residual_pe|intcomma }}</strong></span>
+          <span>Mal Referenciados <strong class="text-base-content">{{ resumen_comunidades.residual_pe|intcomma }}</strong></span>
           <span>LN sección <strong class="text-base-content">{{ resumen_comunidades.ln|intcomma }}</strong></span>
         </div>
       {% else %}
@@ -684,6 +688,7 @@ L.tileLayer(
 
       const municipioData = {{ municipio_geojson|safe }};
       const seccionData = {{ seccion_geojson|safe }};
+      const limiteLocalidadData = {{ limite_localidad_geojson|safe }};
 
       const estilosINE = getComputedStyle(document.documentElement);
 
@@ -736,10 +741,38 @@ L.tileLayer(
         }
       }).addTo(map);
 
+      const capaLimiteLocalidad = L.geoJSON(limiteLocalidadData, {
+        style: {
+          color: "#f97316",
+          weight: 4,
+          dashArray: "10 6",
+          fillOpacity: 0,
+          opacity: 0.95
+        },
+        onEachFeature: function (feature, layer) {
+          const props = feature.properties;
+          const clave =
+            props.clave ||
+            props.municipio + "." + props.localidad;
+          layer.bindPopup(
+            "Límite de localidad " +
+              clave +
+              (props.nombre ? "<br>" + props.nombre : "")
+          );
+        }
+      });
+
       var overlayMaps = {
           "Sección Actual": capaSeccion,
           "Municipio": capaMunicipio
       };
+
+      if (
+        limiteLocalidadData.features &&
+        limiteLocalidadData.features.length
+      ) {
+        overlayMaps["Límite de localidad"] = capaLimiteLocalidad;
+      }
 
       const capaComunidades = L.layerGroup();
       overlayMaps["Comunidades"] = capaComunidades;

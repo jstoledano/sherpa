@@ -17,7 +17,9 @@ from .comunidades import (
     estadisticas_catalogo,
     resumen_comunidad,
     resumen_seccion,
+    resumen_secciones,
 )
+from .limites import limites_para_comunidad, serializar_limites
 from .models import Comunidad, Distrito, Localidad, Manzana, Municipio, Seccion
 
 
@@ -367,6 +369,22 @@ def comunidad_datos(request, pk):
     municipios = Municipio.objects.filter(municipio__in=municipio_ids)
 
     datos = resumen_comunidad(comunidad.pk)
+
+    diferenciadas_comunidad = {
+        fila["seccion"]["id"]
+        for fila in datos["secciones"]
+        if fila["requiere_diferenciados"]
+    }
+    diferenciadas_global = {
+        resumen["seccion"]["id"]
+        for resumen in resumen_secciones()
+        if resumen["requiere_diferenciados"]
+    }
+    limites_localidad = limites_para_comunidad(
+        seccion_ids,
+        diferenciadas_global,
+    )
+
     payload = _payload(manzanas, localidades, datos["secciones"], catalogo)
     payload.update(
         {
@@ -380,6 +398,8 @@ def comunidad_datos(request, pk):
             },
             "secciones": _serializar_secciones(secciones),
             "municipios_geojson": _serializar_municipios(municipios),
+            "limites_localidad": serializar_limites(limites_localidad),
+            "secciones_diferenciadas": sorted(diferenciadas_comunidad),
             "totales": datos["totales"],
             "municipios": datos["municipios"],
             "distritos": datos["distritos"],

@@ -1,5 +1,6 @@
 from django.contrib.auth.models import User
 from django.contrib.gis.db import models
+from django.contrib.postgres.indexes import GistIndex
 
 CAT_TIPO = (
     (1, 'URBANO CONCENTRADO'),
@@ -476,6 +477,42 @@ class Manzana(models.Model):
             f"Loc: {self.localidad} | "
             f"Mz: {self.manzana}"
         )
+
+
+class LimiteLocalidad(models.Model):
+    id_bgd = models.PositiveIntegerField(null=True, blank=True)
+    municipio = models.ForeignKey(
+        Municipio,
+        on_delete=models.PROTECT,
+        related_name="limites_localidad",
+    )
+    localidad = models.PositiveIntegerField()
+    nombre = models.CharField(max_length=150)
+    tipo = models.PositiveSmallIntegerField(default=0)
+    cabecera = models.PositiveSmallIntegerField(default=0)
+    control = models.PositiveIntegerField(default=0)
+    geom = models.MultiPolygonField(srid=32614)
+
+    class Meta:
+        verbose_name = "Límite de localidad"
+        verbose_name_plural = "Límites de localidad"
+        ordering = ["municipio_id", "localidad"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["municipio", "localidad"],
+                name="unique_limite_localidad_municipio_localidad",
+            ),
+        ]
+        indexes = [
+            GistIndex(fields=["geom"]),
+        ]
+
+    @property
+    def clave(self):
+        return f"29.{self.municipio_id:03d}.{self.localidad:04d}"
+
+    def __str__(self):
+        return f"{self.clave} {self.nombre}"
 
 
 class CambioMGE(models.Model):

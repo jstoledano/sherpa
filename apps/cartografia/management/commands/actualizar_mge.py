@@ -15,6 +15,7 @@ from apps.cartografia.mge.doctor import (
     revisar_seccion,
     revisar_localidad,
     revisar_manzana,
+    revisar_limite_localidad,
 )
 from apps.cartografia.mge.entidad import (
     actualizar_entidad,
@@ -36,6 +37,9 @@ from apps.cartografia.mge.localidad import (
 )
 from apps.cartografia.mge.manzana import (
     actualizar_manzana,
+)
+from apps.cartografia.mge.limite_localidad import (
+    actualizar_limite_localidad,
 )
 from apps.cartografia.mge.registry import ruta_capa
 from apps.cartografia.models import ActualizacionMGE
@@ -111,6 +115,7 @@ class Command(BaseCommand):
                 "seccion": revisar_seccion(ruta),
                 "localidad": revisar_localidad(ruta),
                 "manzana": revisar_manzana(ruta),
+                "limite_localidad": revisar_limite_localidad(ruta),
             }
 
             self._mostrar_diagnosticos(
@@ -355,6 +360,26 @@ class Command(BaseCommand):
                     "omitida": True,
                     "motivo": "Capa no disponible",
                 }
+
+            # ---------------------------------
+            # LÍMITE DE LOCALIDAD
+            # ---------------------------------
+
+            self.stdout.write("")
+            self.stdout.write(
+                "Actualizando Límite de Localidad..."
+            )
+
+            resultados["limite_localidad"] = (
+                actualizar_limite_localidad(ruta)
+            )
+
+            self.stdout.write(
+                self.style.SUCCESS(
+                    "Límite de Localidad actualizado "
+                    "correctamente."
+                )
+            )
 
             # ---------------------------------
             # FINALIZAR EJECUCIÓN

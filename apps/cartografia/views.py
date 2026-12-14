@@ -22,7 +22,14 @@ from django.views.generic import CreateView, DetailView, ListView, TemplateView
 from django.utils import timezone
 
 from .forms import PUSINEXForm
-from .comunidades import SIN_COMUNIDAD, TIPOS_BADGE, TIPOS_ELECCION, resumen_seccion
+from .comunidades import (
+    SIN_COMUNIDAD,
+    TIPOS_BADGE,
+    TIPOS_ELECCION,
+    agregados_unidades,
+    resumen_seccion,
+)
+from .limites import limites_para_seccion, serializar_limites
 from .models import Comunidad, Entidad, Distrito, Municipio, Seccion, Pusinex
 
 TLAXCALA = 29
@@ -552,12 +559,20 @@ class SeccionDetail(DetailView):
 
         resumen_comunidades = resumen_seccion(self.object.pk)
 
+        limites_localidad = limites_para_seccion(self.object)
+        limite_localidad_geojson = json.dumps(
+            serializar_limites(limites_localidad),
+            ensure_ascii=False,
+        )
+
         # 4. DECLARACIÓN DEL CONTEXTO
         context.update(
             {
                 "ruta": ruta_url,
                 "seccion_geojson": seccion_geo,
                 "municipio_geojson": municipio_geo,
+                "limite_localidad_geojson": limite_localidad_geojson,
+                "limites_localidad_count": limites_localidad.count(),
                 "ultimo_pusinex": ultimo_pusinex,
                 "es_urbana": es_urbana,  # <--- Pasamos el booleano limpio a la plantilla
                 "localidades_puntuales": localidades_puntuales,
@@ -745,6 +760,77 @@ class MunicipioDetail(DetailView):
             "geojson", secciones_qs, geometry_field="geom", fields=("seccion",)
         )
 
+        seccion_ids = list(
+            secciones_qs.values_list("seccion", flat=True)
+        )
+        acumulado = defaultdict(
+            lambda: {
+                "secciones": set(),
+                "manzanas": 0,
+                "pe": 0,
+                "ln": 0,
+            }
+        )
+
+        for fila in agregados_unidades(
+            seccion_ids=seccion_ids
+        ).values():
+            id_comunidad = fila["id_comunidad"]
+
+            if id_comunidad == SIN_COMUNIDAD:
+                continue
+
+            item = acumulado[id_comunidad]
+            item["secciones"].add(fila["seccion_id"])
+            item["manzanas"] += fila["manzanas"]
+            item["pe"] += fila["pe"]
+            item["ln"] += fila["ln"]
+
+        catalogo = {
+            comunidad.id_comunidad: comunidad
+            for comunidad in Comunidad.objects.filter(
+                id_comunidad__in=acumulado
+            )
+        }
+        comunidades_municipio = []
+
+        for id_comunidad, item in acumulado.items():
+            comunidad = catalogo.get(id_comunidad)
+
+            if comunidad is None:
+                continue
+
+            comunidades_municipio.append(
+                {
+                    "id_comunidad": id_comunidad,
+                    "nombre": comunidad.nombre,
+                    "tipo_eleccion": comunidad.tipo_eleccion,
+                    "tipo_display": TIPOS_ELECCION.get(
+                        comunidad.tipo_eleccion,
+                        "Sin catálogo",
+                    ),
+                    "tipo_badge": TIPOS_BADGE.get(
+                        comunidad.tipo_eleccion,
+                        "Sin catálogo",
+                    ),
+                    "secciones": len(item["secciones"]),
+                    "manzanas": item["manzanas"],
+                    "pe": item["pe"],
+                    "ln": item["ln"],
+                    "url": reverse(
+                        "cartografia:comunidad",
+                        args=[id_comunidad],
+                    ),
+                }
+            )
+
+        comunidades_municipio.sort(
+            key=lambda comunidad: (
+                comunidad["tipo_eleccion"] or 9,
+                comunidad["id_comunidad"],
+            )
+        )
+
         # 3. DECLARACIÓN DEL CONTEXTO
         # Tomamos padron y lista_nominal directamente del objeto Municipio gracias al ETL
         context.update(
@@ -753,6 +839,7 @@ class MunicipioDetail(DetailView):
                 "secciones_geojson": secciones_geo,
                 "secciones_conteo": secciones_totales,
                 "secciones": secciones_qs,
+                "comunidades_municipio": comunidades_municipio,
                 "vnm2026_cobertura_sections": (
                     vnm2026_cobertura_sections
                 ),
