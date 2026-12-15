@@ -25,6 +25,7 @@ done
 exec gunicorn core.wsgi:application \
   --name sherpa \
   --workers 3 \
+  --timeout 300 \
   --bind 0.0.0.0:8000 \
   --access-logfile - \
   --error-logfile -

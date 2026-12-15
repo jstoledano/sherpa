@@ -267,7 +267,7 @@ def build_pusinex_package(district=None):
             temporary_path,
             mode="w",
             compression=zipfile.ZIP_DEFLATED,
-            compresslevel=9,
+            compresslevel=1,
         ) as archive:
             for entry in included_entries:
                 archive.write(
