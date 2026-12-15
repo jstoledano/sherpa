@@ -23,18 +23,76 @@ from .models import MagicLinkRequest, MagicLinkToken
 logger = logging.getLogger("acceso")
 
 
-def _client_ip(request):
-    forwarded = request.META.get("HTTP_X_FORWARDED_FOR", "")
-    candidate = (
-        forwarded.split(",")[0].strip()
-        if forwarded
-        else request.META.get("REMOTE_ADDR", "")
-    )
+def _redes_proxy_confiables():
+    valor = getattr(settings, "TRUSTED_PROXY_IPS", [])
+    if not valor:
+        return []
+    entradas = valor.split(",") if isinstance(valor, str) else valor
+    redes = []
 
+    for entrada in entradas:
+        entrada = str(entrada).strip()
+        if not entrada:
+            continue
+        try:
+            redes.append(ipaddress.ip_network(entrada, strict=False))
+        except ValueError:
+            logger.warning(
+                "Entrada inválida en TRUSTED_PROXY_IPS: %r",
+                entrada,
+            )
+
+    return redes
+
+
+def _normalizar_ip(valor):
     try:
-        return str(ipaddress.ip_address(candidate))
+        ip = ipaddress.ip_address(str(valor).strip())
     except ValueError:
         return None
+
+    if isinstance(ip, ipaddress.IPv6Address) and ip.ipv4_mapped:
+        return ip.ipv4_mapped
+
+    return ip
+
+
+def _es_proxy_confiable(ip, redes):
+    return any(
+        ip.version == red.version and ip in red
+        for red in redes
+    )
+
+
+def _client_ip(request):
+    remote = _normalizar_ip(request.META.get("REMOTE_ADDR", ""))
+
+    if remote is None:
+        return None
+
+    redes = _redes_proxy_confiables()
+
+    if not _es_proxy_confiable(remote, redes):
+        return str(remote)
+
+    forwarded = request.META.get("HTTP_X_FORWARDED_FOR", "")
+    if not forwarded:
+        return str(remote)
+
+    cadena = []
+
+    for parte in forwarded.split(","):
+        ip = _normalizar_ip(parte)
+        if ip is None:
+            return str(remote)
+        cadena.append(ip)
+
+    for ip in reversed(cadena):
+        if _es_proxy_confiable(ip, redes):
+            continue
+        return str(ip)
+
+    return str(remote)
 
 
 def _usuario_autorizado(email):

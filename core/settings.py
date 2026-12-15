@@ -132,26 +132,25 @@ CSP_POLICY = " ".join(
         "object-src 'none'",
         "frame-ancestors 'self'",
         "form-action 'self'",
-        "script-src 'self' 'unsafe-inline' 'unsafe-eval' "
+        "script-src 'self' 'unsafe-inline' "
         "https://cdn.tailwindcss.com https://cdn.jsdelivr.net "
-        "https://cdnjs.cloudflare.com https://unpkg.com "
-        "https://code.jquery.com",
-        "style-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net "
-        "https://cdnjs.cloudflare.com https://unpkg.com "
-        "https://cdn.tailwindcss.com",
-        "img-src 'self' data: blob: https://basemaps.cartocdn.com "
-        "https://*.basemaps.cartocdn.com https://unpkg.com "
-        "https://ine.mx https://*.ine.mx https://www.efinf.com",
-        "font-src 'self' data: https://cdn.jsdelivr.net "
         "https://cdnjs.cloudflare.com https://unpkg.com",
-        "connect-src 'self' https://basemaps.cartocdn.com "
-        "https://*.basemaps.cartocdn.com",
-        "frame-src 'self' https://maps.google.com https://www.google.com",
+        "style-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net "
+        "https://unpkg.com",
+        "img-src 'self' data: blob: https://basemaps.cartocdn.com "
+        "https://*.basemaps.cartocdn.com https://unpkg.com",
+        "font-src 'self' data: https://cdn.jsdelivr.net",
+        "connect-src 'self'",
+        "frame-src 'self' https://maps.google.com",
         "worker-src 'self' blob:",
         "manifest-src 'self'",
     ]
 )
 CSP_REPORT_ONLY = env_bool("CSP_REPORT_ONLY", False)
+TRUSTED_PROXY_IPS = env_list(
+    "TRUSTED_PROXY_IPS",
+    "127.0.0.1/32,::1/128,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,fc00::/7",
+)
 
 MAGIC_LINK_TTL_MINUTES = int(
     os.environ.get("MAGIC_LINK_TTL_MINUTES", "15")

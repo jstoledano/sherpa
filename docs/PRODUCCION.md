@@ -304,3 +304,44 @@ Django Admin conserva su autenticación y permisos como segunda barrera.
   solicitudes y tokens antiguos.
 - La redirección automática de la dirección de intranet anterior a
   `sgc.tlax.net` queda fuera de esta entrega.
+
+## 7. Cadena de proxies confiables (X-Forwarded-For)
+
+`apps/acceso/views.py` solo acepta `X-Forwarded-For` cuando `REMOTE_ADDR`
+pertenece a `TRUSTED_PROXY_IPS`. La cadena se recorre de derecha a izquierda y
+se descarta cada salto que también sea un proxy confiable. Por defecto se
+confían únicamente loopback y redes privadas (Docker); en producción hay que
+definir en `sherpa.env` la subred real de la red `web-proxy` (por ejemplo,
+obtenida con `docker network inspect web-proxy`) y, si el tráfico entra por
+Cloudflare, los rangos oficiales vigentes de Cloudflare.
+
+Además, Traefik debe mantener `forwardedHeaders.insecure=false` y declarar en
+`entryPoints.websecure.forwardedHeaders.trustedIPs` los rangos de Cloudflare (o
+del proxy de entrada real). Sin esa configuración de Traefik, Django verá la IP
+del salto más cercano; no debe activarse `insecure=true`. Estos valores de
+producción deben confirmarse antes de desplegar y no se asumen en el código.
+
+## 8. Endurecimiento del socket Docker (propuesta pendiente)
+
+Montar `/var/run/docker.sock` con `:ro` no restringe las operaciones de
+escritura de la API Docker: el socket es un canal IPC y el flag de solo lectura
+del bind mount no impide operaciones como crear contenedores o montar rutas del
+host. La propuesta es interponer un proxy de socket con allowlist (por ejemplo
+`tecnativa/docker-socket-proxy`) en la red interna de `web-proxy`:
+
+- El proxy es el único servicio que monta `/var/run/docker.sock`.
+- Variables mínimas para el proveedor Docker de Traefik: `CONTAINERS=1`,
+  `EVENTS=1`, `NETWORKS=1` y `VERSION=1`; `POST=0`, `EXEC=0`, `IMAGES=0`,
+  `VOLUMES=0`, `SECRETS=0`, `SERVICES=0`, `TASKS=0`, `SWARM=0`.
+- Traefik usa `DOCKER_HOST=tcp://docker-socket-proxy:2375` y deja de montar el
+  socket directamente.
+- El proxy no publica puertos y solo comparte una red interna con los
+  consumidores autorizados. Si otros servicios necesitan permisos distintos,
+  conviene un proxy por consumidor; un proxy compartido expone el mismo conjunto
+  de lectura a todos los contenedores conectados.
+- Verificación: Traefik descubre rutas tras crear/renombrar un contenedor de
+  prueba; desde otro contenedor `GET /containers/json` responde permitido y
+  `POST /containers/create` responde `403`.
+- Reversión: restaurar el volumen del socket en Traefik y el `DOCKER_HOST`
+  anterior, recrear únicamente Traefik y comprobar que los routers existentes
+  vuelven a descubrirse. No se ha aplicado ningún cambio de infraestructura.

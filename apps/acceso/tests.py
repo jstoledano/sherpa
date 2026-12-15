@@ -12,7 +12,13 @@ from django.contrib.sessions.models import Session
 from django.core import mail
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.db import close_old_connections
-from django.test import Client, TestCase, TransactionTestCase, override_settings
+from django.test import (
+    Client,
+    RequestFactory,
+    TestCase,
+    TransactionTestCase,
+    override_settings,
+)
 from django.urls import reverse
 from django.utils import timezone
 
@@ -27,6 +33,7 @@ from apps.cartografia.models import (
 )
 
 from .models import MagicLinkRequest, MagicLinkToken
+from .views import _client_ip
 
 MAGIC_SETTINGS = {
     "EMAIL_BACKEND": "django.core.mail.backends.locmem.EmailBackend",
@@ -424,6 +431,114 @@ class MagicLinkTests(TestCase):
 
         self.assertEqual(len(mail.outbox), 1)
 
+    def test_rate_limit_usa_ip_confiable_de_cadena(self):
+        with self.settings(
+            MAGIC_LINK_MAX_PER_EMAIL=10,
+            MAGIC_LINK_MAX_PER_IP=1,
+            TRUSTED_PROXY_IPS=["10.0.0.0/8"],
+        ):
+            self.client.post(
+                reverse("login"),
+                {"email": self.usuario.email},
+                REMOTE_ADDR="10.0.0.5",
+                HTTP_X_FORWARDED_FOR="203.0.113.1",
+            )
+            self.client.post(
+                reverse("login"),
+                {"email": self.usuario.email},
+                REMOTE_ADDR="10.0.0.5",
+                HTTP_X_FORWARDED_FOR="203.0.113.2",
+            )
+            self.client.post(
+                reverse("login"),
+                {"email": self.usuario.email},
+                REMOTE_ADDR="10.0.0.5",
+                HTTP_X_FORWARDED_FOR="203.0.113.1",
+            )
+
+        self.assertEqual(len(mail.outbox), 2)
+
+    def test_rate_limit_ignora_xff_de_cliente_no_confiable(self):
+        with self.settings(
+            MAGIC_LINK_MAX_PER_EMAIL=10,
+            MAGIC_LINK_MAX_PER_IP=1,
+            TRUSTED_PROXY_IPS=["10.0.0.0/8"],
+        ):
+            self.client.post(
+                reverse("login"),
+                {"email": self.usuario.email},
+                REMOTE_ADDR="198.51.100.10",
+                HTTP_X_FORWARDED_FOR="203.0.113.1",
+            )
+            self.client.post(
+                reverse("login"),
+                {"email": self.usuario.email},
+                REMOTE_ADDR="198.51.100.10",
+                HTTP_X_FORWARDED_FOR="203.0.113.2",
+            )
+
+        self.assertEqual(len(mail.outbox), 1)
+
+
+@override_settings(
+    TRUSTED_PROXY_IPS=["10.0.0.0/8", "2001:db8::/32"],
+)
+class ClientIpTests(TestCase):
+    def setUp(self):
+        self.factory = RequestFactory()
+
+    def _ip(self, remote, forwarded=None):
+        extra = {"REMOTE_ADDR": remote}
+        if forwarded is not None:
+            extra["HTTP_X_FORWARDED_FOR"] = forwarded
+        request = self.factory.get("/", **extra)
+        return _client_ip(request)
+
+    def test_remote_confiable_usa_xff(self):
+        self.assertEqual(
+            self._ip("10.0.0.5", "203.0.113.9"),
+            "203.0.113.9",
+        )
+
+    def test_remote_no_confiable_ignora_xff(self):
+        self.assertEqual(
+            self._ip("198.51.100.10", "203.0.113.9"),
+            "198.51.100.10",
+        )
+
+    def test_cadena_salta_proxies_confiables(self):
+        self.assertEqual(
+            self._ip(
+                "10.0.0.2",
+                "203.0.113.9, 2001:db8::4, 10.0.0.7",
+            ),
+            "203.0.113.9",
+        )
+
+    def test_toma_ultima_ip_no_confiable_ante_spoof(self):
+        self.assertEqual(
+            self._ip("10.0.0.2", "192.0.2.99, 203.0.113.9"),
+            "203.0.113.9",
+        )
+
+    def test_ipv6_confiable_y_cliente(self):
+        self.assertEqual(
+            self._ip("2001:db8::10", "2001:db9::25"),
+            "2001:db9::25",
+        )
+
+    def test_ipv4_mapeada_en_ipv6(self):
+        self.assertEqual(
+            self._ip("::ffff:10.0.0.2", "203.0.113.9"),
+            "203.0.113.9",
+        )
+
+    def test_xff_invalido_usa_remote(self):
+        self.assertEqual(
+            self._ip("10.0.0.2", "no-es-ip"),
+            "10.0.0.2",
+        )
+
 
 @override_settings(**MAGIC_SETTINGS)
 class MagicLinkConcurrentTests(TransactionTestCase):
@@ -622,6 +737,15 @@ class CartografiaAccessTests(TestCase):
         self.assertEqual(respuesta.status_code, 302)
         self.assertTrue(respuesta.url.startswith("/login/?next="))
 
+    def test_media_directo_no_se_sirve_autenticado(self):
+        self.client.force_login(self.lector)
+        for ruta in (
+            "/media/pusinex/pusis/0001.pdf",
+            "/media/pusinex/pusinex/plano.pdf",
+        ):
+            respuesta = self.client.get(ruta)
+            self.assertEqual(respuesta.status_code, 404, ruta)
+
     def test_login_publico_y_raiz_anonima(self):
         respuesta = self.client.get(reverse("login"))
         self.assertEqual(respuesta.status_code, 200)
@@ -713,10 +837,16 @@ class CartografiaAccessTests(TestCase):
             respuesta["Strict-Transport-Security"],
         )
         self.assertIn("Content-Security-Policy", respuesta.headers)
-        self.assertIn(
-            "basemaps.cartocdn.com",
-            respuesta["Content-Security-Policy"],
-        )
+        csp = respuesta["Content-Security-Policy"]
+        self.assertIn("basemaps.cartocdn.com", csp)
+        self.assertIn("https://unpkg.com", csp)
+        self.assertIn("https://maps.google.com", csp)
+        self.assertNotIn("'unsafe-eval'", csp)
+        self.assertNotIn("cdn.polyfill.io", csp)
+        self.assertNotIn("code.jquery.com", csp)
+        self.assertNotIn("ine.mx", csp)
+        self.assertNotIn("efinf", csp)
+        self.assertFalse(settings.CSP_REPORT_ONLY)
         csrf = respuesta.cookies.get(settings.CSRF_COOKIE_NAME)
         self.assertIsNotNone(csrf)
         self.assertTrue(csrf["secure"])
@@ -800,6 +930,13 @@ class CartografiaAccessTests(TestCase):
         self.client.force_login(self.sin_permiso)
         respuesta = self.client.get(
             reverse("cartografia:state_package")
+        )
+        self.assertEqual(respuesta.status_code, 403)
+
+    def test_generar_paquetes_requiere_permiso(self):
+        self.client.force_login(self.sin_permiso)
+        respuesta = self.client.post(
+            reverse("cartografia:generate_packages")
         )
         self.assertEqual(respuesta.status_code, 403)
 
