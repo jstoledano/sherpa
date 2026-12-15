@@ -135,7 +135,7 @@ CSP_POLICY = " ".join(
         "script-src 'self' 'unsafe-inline' 'unsafe-eval' "
         "https://cdn.tailwindcss.com https://cdn.jsdelivr.net "
         "https://cdnjs.cloudflare.com https://unpkg.com "
-        "https://code.jquery.com https://cdn.polyfill.io",
+        "https://code.jquery.com",
         "style-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net "
         "https://cdnjs.cloudflare.com https://unpkg.com "
         "https://cdn.tailwindcss.com",
