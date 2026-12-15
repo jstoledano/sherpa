@@ -67,15 +67,17 @@ services:
       - "traefik.http.routers.sherpa.tls.certresolver=letsencrypt"
       - "traefik.http.routers.sherpa.priority=100"
       - "traefik.http.routers.sherpa.service=sherpa"
+      - "traefik.http.routers.sherpa.middlewares=sherpa-hide-server"
       - "traefik.http.services.sherpa.loadbalancer.server.port=8000"
-      - "traefik.http.routers.sherpa-admin.rule=Host(`sgc.tlax.net`) && (Path(`/admin`) || PathPrefix(`/admin/`))"
+      - "traefik.http.routers.sherpa-admin.rule=Host(`sgc.tlax.net`) && PathPrefix(`/admin/`) && !Path(`/admin/`)"
       - "traefik.http.routers.sherpa-admin.entrypoints=websecure"
       - "traefik.http.routers.sherpa-admin.tls=true"
       - "traefik.http.routers.sherpa-admin.tls.certresolver=letsencrypt"
       - "traefik.http.routers.sherpa-admin.priority=1000"
       - "traefik.http.routers.sherpa-admin.service=sherpa"
-      - "traefik.http.routers.sherpa-admin.middlewares=sherpa-admin-auth"
+      - "traefik.http.routers.sherpa-admin.middlewares=sherpa-admin-auth,sherpa-hide-server"
       - "traefik.http.middlewares.sherpa-admin-auth.basicauth.usersfile=/etc/traefik/auth/sherpa-admin.users"
+      - "traefik.http.middlewares.sherpa-hide-server.headers.customresponseheaders.Server="
 
 networks:
   sherpa-internal:

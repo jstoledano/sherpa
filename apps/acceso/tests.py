@@ -77,7 +77,7 @@ class MagicLinkTests(TestCase):
         self.assertTrue(mail.outbox)
         cuerpo = mail.outbox[-1].body
         coincidencia = re.search(
-            r"/login/enlace/#([A-Za-z0-9_\-]+)",
+            r"/login/enlace/(?:\?[^#]*)?#([A-Za-z0-9_\-]+)",
             cuerpo,
         )
         self.assertIsNotNone(coincidencia)
@@ -152,6 +152,9 @@ class MagicLinkTests(TestCase):
 
         respuesta = self.client.get(reverse("magic_link_confirm"))
         self.assertEqual(respuesta.status_code, 200)
+        self.assertContains(respuesta, "Confirma para verificar el enlace.")
+        self.assertNotContains(respuesta, "Todavía no se ha consumido")
+        self.assertNotContains(respuesta, "Enlace listo")
         self.assertNotIn(token, respuesta.content.decode())
         self.assertIsNone(MagicLinkToken.objects.get().used_at)
         self.assertNotIn("_auth_user_id", self.client.session)
@@ -271,6 +274,54 @@ class MagicLinkTests(TestCase):
             self.client.session.get_expiry_date(),
             vencimiento,
         )
+
+    def test_canje_con_next_interno_redirige_a_ruta_solicitada(self):
+        destino = "/cartografia/seccion/466"
+        self.client.get(reverse("login"), {"next": destino})
+        self.client.post(
+            reverse("login"),
+            {"email": self.usuario.email},
+        )
+        token = self.extraer_token()
+        self.assertIn(
+            "next=%2Fcartografia%2Fseccion%2F466",
+            mail.outbox[-1].body,
+        )
+
+        respuesta = self.client.post(
+            reverse("magic_link_redeem"),
+            {"token": token},
+        )
+
+        self.assertEqual(respuesta.status_code, 302)
+        self.assertEqual(respuesta.url, destino)
+
+    def test_canje_rechaza_next_externo_y_vuelve_al_destino_por_defecto(self):
+        for destino in (
+            "https://ejemplo-externo.invalid/",
+            "//ejemplo-externo.invalid/",
+        ):
+            with self.subTest(destino=destino):
+                self.client.logout()
+                self.solicitar(self.usuario.email)
+                token = self.extraer_token()
+                respuesta = self.client.post(
+                    reverse("magic_link_redeem"),
+                    {"token": token, "next": destino},
+                )
+                self.assertEqual(respuesta.status_code, 302)
+                self.assertEqual(
+                    respuesta.url,
+                    reverse("cartografia:index"),
+                )
+
+    def test_post_login_sin_csrf_rechazado(self):
+        cliente = Client(enforce_csrf_checks=True)
+        respuesta = cliente.post(
+            reverse("login"),
+            {"email": self.usuario.email},
+        )
+        self.assertEqual(respuesta.status_code, 403)
 
     def test_reuso_con_sesion_activa_conserva_sesion_y_vencimiento(self):
         self.solicitar(self.usuario.email)
@@ -392,7 +443,7 @@ class MagicLinkConcurrentTests(TransactionTestCase):
     def extraer_token(self):
         cuerpo = mail.outbox[-1].body
         coincidencia = re.search(
-            r"/login/enlace/#([A-Za-z0-9_\-]+)",
+            r"/login/enlace/(?:\?[^#]*)?#([A-Za-z0-9_\-]+)",
             cuerpo,
         )
         self.assertIsNotNone(coincidencia)
@@ -609,9 +660,97 @@ class CartografiaAccessTests(TestCase):
 
     def test_usuario_sin_permisos_no_accede_al_admin(self):
         self.client.force_login(self.sin_permiso)
-        respuesta = self.client.get("/admin/")
-        self.assertEqual(respuesta.status_code, 302)
-        self.assertTrue(respuesta.url.startswith("/admin/login/"))
+        with self.settings(DEBUG=False, ALLOWED_HOSTS=["testserver"]):
+            respuesta = self.client.get("/admin/")
+        self.assertEqual(respuesta.status_code, 404)
+
+    def test_admin_sin_sesion_es_404_igual_que_ruta_inexistente(self):
+        with self.settings(DEBUG=False, ALLOWED_HOSTS=["testserver"]):
+            admin = self.client.get("/admin/")
+            inexistente = self.client.get("/esta-ruta-no-existe/")
+
+        self.assertEqual(admin.status_code, 404)
+        self.assertEqual(inexistente.status_code, 404)
+        self.assertEqual(admin.content, inexistente.content)
+        self.assertContains(admin, "Página no encontrada", status_code=404)
+        self.assertNotContains(admin, "Django", status_code=404)
+        self.assertNotContains(admin, "Traceback", status_code=404)
+
+    def test_admin_con_sesion_admin_sigue_accesible(self):
+        administrador = User.objects.create_superuser(
+            "admin_prueba",
+            email="admin-prueba@example.com",
+            password="x",
+        )
+        self.client.force_login(administrador)
+        with self.settings(DEBUG=False, ALLOWED_HOSTS=["testserver"]):
+            respuesta = self.client.get("/admin/")
+        self.assertEqual(respuesta.status_code, 200)
+
+    def test_encabezados_hsts_csp_y_cookies(self):
+        with self.settings(
+            DEBUG=False,
+            ALLOWED_HOSTS=["testserver"],
+            SESSION_COOKIE_SECURE=True,
+            CSRF_COOKIE_SECURE=True,
+        ):
+            respuesta = self.client.get(
+                reverse("login"),
+                secure=True,
+            )
+
+        self.assertEqual(respuesta.status_code, 200)
+        self.assertIn(
+            "max-age=31536000",
+            respuesta["Strict-Transport-Security"],
+        )
+        self.assertIn(
+            "includeSubDomains",
+            respuesta["Strict-Transport-Security"],
+        )
+        self.assertNotIn(
+            "preload",
+            respuesta["Strict-Transport-Security"],
+        )
+        self.assertIn("Content-Security-Policy", respuesta.headers)
+        self.assertIn(
+            "basemaps.cartocdn.com",
+            respuesta["Content-Security-Policy"],
+        )
+        csrf = respuesta.cookies.get(settings.CSRF_COOKIE_NAME)
+        self.assertIsNotNone(csrf)
+        self.assertTrue(csrf["secure"])
+        self.assertTrue(csrf["httponly"])
+        self.assertEqual(csrf["samesite"], "Lax")
+
+    def test_rutas_de_detalle_con_barra_final_redirigen(self):
+        self.client.force_login(self.lector)
+        rutas = (
+            "/cartografia/comunidades/1/",
+            "/cartografia/zore/1/",
+            "/cartografia/are/1/",
+            "/cartografia/distrito-local/1/",
+            "/cartografia/pusinex/1/",
+            "/cartografia/seccion/1/",
+            "/cartografia/municipio/1/",
+            "/cartografia/distrito/1/",
+        )
+        for ruta in rutas:
+            with self.subTest(ruta=ruta):
+                respuesta = self.client.get(ruta)
+                self.assertEqual(respuesta.status_code, 302)
+                self.assertEqual(respuesta.url, ruta.rstrip("/"))
+
+    def test_banner_sesion_muestra_usuario_sin_dominio(self):
+        from core.templatetags.navbar_tags import navbar_identity
+
+        usuario = User(
+            username="toledano.mx",
+            email="toledano.mx@gmail.com",
+        )
+        identidad = navbar_identity(usuario)
+        self.assertEqual(identidad["name"], "toledano")
+        self.assertNotIn("toledano.mx", identidad["name"])
 
     def test_sin_permiso_descargas_y_pdfs_403(self):
         self.client.force_login(self.sin_permiso)

@@ -3,6 +3,7 @@ import ipaddress
 import logging
 import secrets
 from datetime import timedelta
+from urllib.parse import urlencode
 
 from django.conf import settings
 from django.contrib.auth import login
@@ -12,6 +13,7 @@ from django.db import transaction
 from django.shortcuts import redirect, render
 from django.urls import reverse
 from django.utils import timezone
+from django.utils.http import url_has_allowed_host_and_scheme
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_POST
 
@@ -80,6 +82,38 @@ def _aviso_de_acceso(request):
     return None
 
 
+def _next_seguro(request, destino):
+    destino = (destino or "").strip()
+
+    if (
+        not destino
+        or not destino.startswith("/")
+        or destino.startswith("//")
+        or "\\" in destino
+        or "\r" in destino
+        or "\n" in destino
+    ):
+        return None
+
+    if not url_has_allowed_host_and_scheme(
+        destino,
+        allowed_hosts={request.get_host()},
+        require_https=request.is_secure(),
+    ):
+        return None
+
+    return destino
+
+
+def _next_de_peticion(request):
+    candidato = (
+        request.POST.get("next")
+        or request.GET.get("next")
+        or request.session.get("acceso_next")
+    )
+    return _next_seguro(request, candidato)
+
+
 def _rate_limit_ok(email, ip):
     ventana = timezone.now() - timedelta(
         minutes=settings.MAGIC_LINK_WINDOW_MINUTES
@@ -105,7 +139,14 @@ def _rate_limit_ok(email, ip):
     return True
 
 
-def _enviar_enlace(request, usuario, email, ip, solicitud):
+def _enviar_enlace(
+    request,
+    usuario,
+    email,
+    ip,
+    solicitud,
+    next_url=None,
+):
     token = secrets.token_urlsafe(48)
     token_hash = hashlib.sha256(token.encode("utf-8")).hexdigest()
     expira = timezone.now() + timedelta(
@@ -125,11 +166,12 @@ def _enviar_enlace(request, usuario, email, ip, solicitud):
         requested_ip=ip,
     )
 
-    enlace = (
-        request.build_absolute_uri(reverse("magic_link_confirm"))
-        + "#"
-        + token
+    confirmacion = request.build_absolute_uri(
+        reverse("magic_link_confirm")
     )
+    if next_url:
+        confirmacion = f"{confirmacion}?{urlencode({'next': next_url})}"
+    enlace = confirmacion + "#" + token
 
     mensaje = EmailMessage(
         "Acceso al Cuadro de Mando Integral",
@@ -166,11 +208,18 @@ def _enviar_enlace(request, usuario, email, ip, solicitud):
 
 @never_cache
 def solicitar_acceso(request):
+    next_url = _next_de_peticion(request)
+
     if request.user.is_authenticated:
-        return redirect(settings.LOGIN_REDIRECT_URL)
+        return redirect(next_url or settings.LOGIN_REDIRECT_URL)
 
     if request.method == "POST":
         formulario = SolicitarAccesoForm(request.POST)
+
+        if next_url:
+            request.session["acceso_next"] = next_url
+        else:
+            request.session.pop("acceso_next", None)
 
         if not formulario.is_valid():
             return render(
@@ -179,6 +228,7 @@ def solicitar_acceso(request):
                 {
                     "form": formulario,
                     "aviso": _aviso_de_acceso(request),
+                    "next": next_url or "",
                 },
                 status=400,
             )
@@ -201,9 +251,15 @@ def solicitar_acceso(request):
                 email,
                 ip,
                 solicitud,
+                next_url=next_url,
             )
 
         return render(request, "acceso/enviado.html")
+
+    if next_url:
+        request.session["acceso_next"] = next_url
+    else:
+        request.session.pop("acceso_next", None)
 
     formulario = SolicitarAccesoForm()
     return render(
@@ -212,6 +268,7 @@ def solicitar_acceso(request):
         {
             "form": formulario,
             "aviso": _aviso_de_acceso(request),
+            "next": next_url or "",
         },
     )
 
@@ -223,10 +280,19 @@ def enlace_enviado(request):
 
 @never_cache
 def confirmar_enlace(request):
-    if request.user.is_authenticated:
-        return redirect(settings.LOGIN_REDIRECT_URL)
+    next_url = _next_de_peticion(request)
 
-    return render(request, "acceso/confirmar.html")
+    if next_url:
+        request.session["acceso_next"] = next_url
+
+    if request.user.is_authenticated:
+        return redirect(next_url or settings.LOGIN_REDIRECT_URL)
+
+    return render(
+        request,
+        "acceso/confirmar.html",
+        {"next": next_url or ""},
+    )
 
 
 @require_POST
@@ -242,6 +308,8 @@ def canjear_enlace(request):
         )
 
     token_hash = hashlib.sha256(token.encode("utf-8")).hexdigest()
+    next_url = _next_de_peticion(request)
+    request.session.pop("acceso_next", None)
 
     with transaction.atomic():
         registro = (
@@ -278,4 +346,4 @@ def canjear_enlace(request):
             ahora + timedelta(seconds=settings.SESSION_COOKIE_AGE)
         )
 
-    return redirect(settings.LOGIN_REDIRECT_URL)
+    return redirect(next_url or settings.LOGIN_REDIRECT_URL)

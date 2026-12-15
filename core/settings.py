@@ -43,11 +43,13 @@ INSTALLED_APPS = [
 
 MIDDLEWARE = [
     "django.middleware.security.SecurityMiddleware",
+    "core.middleware.ContentSecurityPolicyMiddleware",
     "whitenoise.middleware.WhiteNoiseMiddleware",
     "django.contrib.sessions.middleware.SessionMiddleware",
     "django.middleware.common.CommonMiddleware",
     "django.middleware.csrf.CsrfViewMiddleware",
     "django.contrib.auth.middleware.AuthenticationMiddleware",
+    "apps.cartografia.middleware.AdminOcultoMiddleware",
     "apps.cartografia.middleware.CartografiaLoginRequiredMiddleware",
     "django.contrib.messages.middleware.MessageMiddleware",
     "django.middleware.clickjacking.XFrameOptionsMiddleware",
@@ -109,12 +111,47 @@ LOGIN_REDIRECT_URL = "cartografia:index"
 LOGOUT_REDIRECT_URL = "index"
 
 SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
+SECURE_HSTS_SECONDS = 31536000
+SECURE_HSTS_INCLUDE_SUBDOMAINS = True
+SECURE_HSTS_PRELOAD = False
 SESSION_COOKIE_SECURE = env_bool("SESSION_COOKIE_SECURE", not DEBUG)
+SESSION_COOKIE_HTTPONLY = True
+SESSION_COOKIE_SAMESITE = "Lax"
 CSRF_COOKIE_SECURE = env_bool("CSRF_COOKIE_SECURE", not DEBUG)
+CSRF_COOKIE_HTTPONLY = True
+CSRF_COOKIE_SAMESITE = "Lax"
 SESSION_COOKIE_AGE = int(
     os.environ.get("SESSION_COOKIE_AGE", "14400")
 )
 SECURE_REFERRER_POLICY = "same-origin"
+
+CSP_POLICY = " ".join(
+    [
+        "default-src 'self'",
+        "base-uri 'self'",
+        "object-src 'none'",
+        "frame-ancestors 'self'",
+        "form-action 'self'",
+        "script-src 'self' 'unsafe-inline' 'unsafe-eval' "
+        "https://cdn.tailwindcss.com https://cdn.jsdelivr.net "
+        "https://cdnjs.cloudflare.com https://unpkg.com "
+        "https://code.jquery.com https://cdn.polyfill.io",
+        "style-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net "
+        "https://cdnjs.cloudflare.com https://unpkg.com "
+        "https://cdn.tailwindcss.com",
+        "img-src 'self' data: blob: https://basemaps.cartocdn.com "
+        "https://*.basemaps.cartocdn.com https://unpkg.com "
+        "https://ine.mx https://*.ine.mx https://www.efinf.com",
+        "font-src 'self' data: https://cdn.jsdelivr.net "
+        "https://cdnjs.cloudflare.com https://unpkg.com",
+        "connect-src 'self' https://basemaps.cartocdn.com "
+        "https://*.basemaps.cartocdn.com",
+        "frame-src 'self' https://maps.google.com https://www.google.com",
+        "worker-src 'self' blob:",
+        "manifest-src 'self'",
+    ]
+)
+CSP_REPORT_ONLY = env_bool("CSP_REPORT_ONLY", False)
 
 MAGIC_LINK_TTL_MINUTES = int(
     os.environ.get("MAGIC_LINK_TTL_MINUTES", "15")

@@ -24,12 +24,13 @@
     <div class="tarjeta">
       <h1>Entrar al Cuadro de Mando Integral</h1>
       <p>
-        Confirma que deseas usar este enlace. Todavía no se ha consumido.
+        Confirma para verificar el enlace.
       </p>
 
       <form method="post" action="{% url 'magic_link_redeem' %}" id="magic-form">
         {% csrf_token %}
         <input type="hidden" name="token" id="magic-token" value="">
+        <input type="hidden" name="next" value="{{ next }}">
         <button type="submit" id="magic-submit" disabled>
           Entrar al Cuadro de Mando
         </button>
@@ -63,7 +64,7 @@
       input.value = token;
       boton.disabled = false;
       aviso.textContent =
-        "Enlace listo. Pulsa el botón para entrar.";
+        "Confirma para verificar el enlace.";
 
       if (window.history && window.history.replaceState) {
         window.history.replaceState(null, "", window.location.pathname);

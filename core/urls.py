@@ -11,3 +11,5 @@ urlpatterns = [
     path("admin/", admin.site.urls),
     path("cartografia/", include("apps.cartografia.urls")),
 ]
+
+handler404 = "core.views.handler404"

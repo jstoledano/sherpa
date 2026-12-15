@@ -1,7 +1,30 @@
 from urllib.parse import urlencode
 
 from django.conf import settings
+from django.http import Http404
 from django.shortcuts import redirect
+
+
+class AdminOcultoMiddleware:
+    def __init__(self, get_response):
+        self.get_response = get_response
+
+    def __call__(self, request):
+        ruta = request.path
+
+        if (
+            (ruta == "/admin" or ruta.startswith("/admin/"))
+            and not ruta.startswith("/admin/login")
+        ):
+            usuario = request.user
+            if not (
+                usuario.is_authenticated
+                and usuario.is_active
+                and usuario.is_staff
+            ):
+                raise Http404
+
+        return self.get_response(request)
 
 
 class CartografiaLoginRequiredMiddleware:
