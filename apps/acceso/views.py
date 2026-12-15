@@ -68,6 +68,18 @@ def _usuario_sigue_autorizado(usuario, email):
     return True
 
 
+def _aviso_de_acceso(request):
+    motivo = request.GET.get("motivo")
+
+    if motivo == "sesion":
+        return "Tu sesión terminó. Solicita un nuevo enlace para continuar"
+
+    if motivo == "acceso":
+        return "Solicita un enlace para continuar"
+
+    return None
+
+
 def _rate_limit_ok(email, ip):
     ventana = timezone.now() - timedelta(
         minutes=settings.MAGIC_LINK_WINDOW_MINUTES
@@ -164,7 +176,10 @@ def solicitar_acceso(request):
             return render(
                 request,
                 "acceso/solicitar.html",
-                {"form": formulario},
+                {
+                    "form": formulario,
+                    "aviso": _aviso_de_acceso(request),
+                },
                 status=400,
             )
 
@@ -194,7 +209,10 @@ def solicitar_acceso(request):
     return render(
         request,
         "acceso/solicitar.html",
-        {"form": formulario},
+        {
+            "form": formulario,
+            "aviso": _aviso_de_acceso(request),
+        },
     )
 
 
@@ -224,7 +242,6 @@ def canjear_enlace(request):
         )
 
     token_hash = hashlib.sha256(token.encode("utf-8")).hexdigest()
-    ahora = timezone.now()
 
     with transaction.atomic():
         registro = (
@@ -232,6 +249,7 @@ def canjear_enlace(request):
             .filter(token_hash=token_hash)
             .first()
         )
+        ahora = timezone.now()
 
         if (
             registro is None
@@ -255,6 +273,9 @@ def canjear_enlace(request):
             request,
             registro.user,
             backend="django.contrib.auth.backends.ModelBackend",
+        )
+        request.session.set_expiry(
+            ahora + timedelta(seconds=settings.SESSION_COOKIE_AGE)
         )
 
     return redirect(settings.LOGIN_REDIRECT_URL)

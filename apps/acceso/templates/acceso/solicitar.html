@@ -31,6 +31,10 @@
         Ingresa con un enlace enviado a tu correo registrado y autorizado.
       </p>
 
+      {% if aviso %}
+        <p class="aviso" role="status">{{ aviso }}</p>
+      {% endif %}
+
       <form method="post" action="{% url 'login' %}">
         {% csrf_token %}
         <label for="{{ form.email.id_for_label }}">{{ form.email.label }}</label>

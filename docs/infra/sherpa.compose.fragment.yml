@@ -3,6 +3,11 @@
 # la red sherpa-internal y los volúmenes con el archivo compartido.
 #
 # El router de Traefik permanece desactivado hasta validar el piloto.
+#
+# El middleware sherpa-admin-auth requiere que el servicio traefik del Compose
+# compartido monte en solo lectura el archivo de credenciales, por ejemplo:
+#   volumes:
+#     - "/srv/traefik/auth:/etc/traefik/auth:ro"
 
 services:
   sherpa-db:
@@ -38,6 +43,8 @@ services:
       CSRF_TRUSTED_ORIGINS: https://sgc.tlax.net
       SESSION_COOKIE_SECURE: "True"
       CSRF_COOKIE_SECURE: "True"
+      SESSION_COOKIE_AGE: "14400"
+      MAGIC_LINK_TTL_MINUTES: "15"
     networks:
       - web-proxy
       - sherpa-internal
@@ -58,7 +65,17 @@ services:
       - "traefik.http.routers.sherpa.entrypoints=websecure"
       - "traefik.http.routers.sherpa.tls=true"
       - "traefik.http.routers.sherpa.tls.certresolver=letsencrypt"
+      - "traefik.http.routers.sherpa.priority=100"
+      - "traefik.http.routers.sherpa.service=sherpa"
       - "traefik.http.services.sherpa.loadbalancer.server.port=8000"
+      - "traefik.http.routers.sherpa-admin.rule=Host(`sgc.tlax.net`) && (Path(`/admin`) || PathPrefix(`/admin/`))"
+      - "traefik.http.routers.sherpa-admin.entrypoints=websecure"
+      - "traefik.http.routers.sherpa-admin.tls=true"
+      - "traefik.http.routers.sherpa-admin.tls.certresolver=letsencrypt"
+      - "traefik.http.routers.sherpa-admin.priority=1000"
+      - "traefik.http.routers.sherpa-admin.service=sherpa"
+      - "traefik.http.routers.sherpa-admin.middlewares=sherpa-admin-auth"
+      - "traefik.http.middlewares.sherpa-admin-auth.basicauth.usersfile=/etc/traefik/auth/sherpa-admin.users"
 
 networks:
   sherpa-internal:

@@ -49,7 +49,19 @@ MAGIC_LINK_WINDOW_MINUTES=15
 MAGIC_LINK_MAX_PER_EMAIL=5
 MAGIC_LINK_MAX_PER_IP=20
 MAGIC_LINK_REQUIRED_PERMISSION=cartografia.view_seccion
+SESSION_COOKIE_AGE=14400
 ```
+
+El fragmento fija además `SESSION_COOKIE_AGE=14400` y
+`MAGIC_LINK_TTL_MINUTES=15` en el bloque `environment` de `sherpa`, por encima
+de lo que pueda contener `sherpa.env`: la sesión vence cuatro horas después del
+ingreso y el enlace quince minutos después de emitirse.
+
+Las sesiones abiertas antes del despliegue conservan el `expire_date` que ya
+tenían guardado en la base (hasta 12 horas con la configuración anterior); el
+nuevo máximo rige para los ingresos posteriores. Si se requiere cortar de
+inmediato las sesiones previas, ejecutar
+`docker compose exec sherpa python manage.py clearsessions`.
 
 Para el **piloto por HTTP** usar `SESSION_COOKIE_SECURE=False` y
 `CSRF_COOKIE_SECURE=False` (ya es el valor del fragmento para el piloto). Al
@@ -166,6 +178,63 @@ No activar Traefik durante esta etapa.
 - Probar `https://sgc.tlax.net/login/`, el flujo completo y `/cartografia/`.
 - Solo entonces anunciar el acceso.
 
+### 3.8 Protección de `/admin` con BasicAuth en Traefik
+
+El fragmento define el router `sherpa-admin` con prioridad explícita `1000`
+sobre el router general (`priority=100`), con la regla
+`Host(\`sgc.tlax.net\`) && (Path(\`/admin\`) || PathPrefix(\`/admin/\`))`, y el
+middleware `sherpa-admin-auth` con
+`usersfile=/etc/traefik/auth/sherpa-admin.users`. Ese archivo debe vivir fuera
+del repositorio y montarse en el contenedor de Traefik en modo solo lectura.
+Django Admin conserva su autenticación y permisos como segunda barrera.
+
+1. Crear el archivo de credenciales en el host, fuera de `sherpa`:
+
+   ```bash
+   sudo install -d -m 700 /srv/traefik/auth
+   sudo htpasswd -cB /srv/traefik/auth/sherpa-admin.users sherpa-admin
+   sudo chmod 640 /srv/traefik/auth/sherpa-admin.users
+   ```
+
+   Si `htpasswd` no está instalado en el host, se puede generar con la imagen
+   de Apache (sustituir `CONTRASEÑA`):
+
+   ```bash
+   docker run --rm httpd:2.4-alpine \
+     htpasswd -nbB sherpa-admin 'CONTRASEÑA' \
+     | sudo tee /srv/traefik/auth/sherpa-admin.users >/dev/null
+   sudo chmod 640 /srv/traefik/auth/sherpa-admin.users
+   ```
+
+2. Añadir el montaje de solo lectura al servicio `traefik` del Compose
+   compartido (no al fragmento ni al repositorio `sherpa`):
+
+   ```yaml
+   volumes:
+     - "/srv/traefik/auth:/etc/traefik/auth:ro"
+   ```
+
+3. Aplicar los cambios y recargar Traefik:
+
+   ```bash
+   docker compose config
+   docker compose up -d traefik sherpa
+   ```
+
+4. Comprobar desde fuera:
+
+   ```bash
+   curl -s -o /dev/null -w '%{http_code}\n' https://sgc.tlax.net/admin
+   curl -s -o /dev/null -w '%{http_code}\n' https://sgc.tlax.net/admin/
+   curl -s -o /dev/null -w '%{http_code}\n' https://sgc.tlax.net/admin/login/
+   ```
+
+   Las tres deben responder `401` sin credenciales BasicAuth. Con `-u
+   sherpa-admin`, `/admin/` debe mostrar o redirigir al login de Django. Una
+   cuenta de Django sin `is_staff`/permisos no puede administrar Django aunque
+   supere BasicAuth. `/login/` debe seguir en `200` y `/cartografia/` en `302`
+   hacia `/login/`, sin pedir BasicAuth.
+
 ## 4. Reversión
 
 1. **Ocultar sin borrar datos**
@@ -207,11 +276,19 @@ No activar Traefik durante esta etapa.
 - `/login/` no revela si el correo existe.
 - Solicitud real de enlace y recepción en el buzón piloto.
 - GET de confirmación no consume; POST con CSRF sí consume.
-- Reuso, expiración, cuenta desactivada y canje simultáneo rechazados.
+- Reuso, expiración a los 15 minutos (incluido el límite exacto), cuenta
+  desactivada y canje simultáneo rechazados.
+- La sesión vence cuatro horas después del ingreso, también en el servidor;
+  al volver a una ruta protegida aparece el aviso correspondiente.
+- `/admin`, `/admin/` y `/admin/login/` piden BasicAuth en Traefik; después
+  Django Admin conserva login y permisos; `/login/` y Cartografía no piden
+  BasicAuth.
 - Páginas, endpoints de datos, PDFs y ZIP sin sesión no entregan contenido.
 - ZIP PUSINEX sin `generate_pusinex_packages`: 403.
 - PDFs sin `view_pusinex`/`view_seccion`: 403.
 - `/media/pusinex/...` no se sirve directamente.
+- `/static/`, `/static/css/`, `/media/` y `/assets/` no devuelven listados;
+  `/assets/` no existe; los estáticos legítimos siguen respondiendo `200`.
 - Logs sin token; token solo en el fragmento del correo y guardado como hash.
 - Rate limit por correo e IP activo.
 - Router de Traefik desactivado durante el piloto y activo al final.

@@ -150,6 +150,7 @@ docker compose up -d
 | `MAGIC_LINK_MAX_PER_EMAIL` | `5` | Solicitudes por correo en la ventana |
 | `MAGIC_LINK_MAX_PER_IP` | `20` | Solicitudes por IP en la ventana |
 | `MAGIC_LINK_REQUIRED_PERMISSION` | `cartografia.view_seccion` | Permiso mínimo para recibir el enlace |
+| `SESSION_COOKIE_AGE` | `14400` | Vigencia máxima de la sesión desde el ingreso (4 horas) |
 | `SESSION_COOKIE_SECURE` | `not DEBUG` | Cookie de sesión solo HTTPS en producción |
 | `CSRF_COOKIE_SECURE` | `not DEBUG` | Cookie CSRF solo HTTPS en producción |
 
@@ -271,6 +272,9 @@ activación del dominio y la reversión están en
 - Red `web-proxy` para Traefik y red privada `sherpa-internal` para `sherpa-db`.
 - Traefik con `Host(\`sgc.tlax.net\`)`, entrypoint `websecure`,
   `tls=true`, `certresolver=letsencrypt` y puerto interno `8000`.
+- Router específico `/admin` y `/admin/` con prioridad mayor y BasicAuth de
+  Traefik mediante `usersFile` montado en solo lectura fuera del repositorio;
+  Django Admin mantiene su login y permisos como segunda barrera.
 - **Router desactivado** (`traefik.enable=false`) hasta terminar el piloto.
 - El archivo de entorno de producción debe ser plano (`VAR=valor`); el
   `/home/javier/.sherpa_env` actual usa `export`.

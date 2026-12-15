@@ -23,10 +23,11 @@ db.sqlite3-journal
 /local_settings.py
 *.pot
 
-# Media: conservar únicamente los .gitkeep de la estructura
+# Media: conservar .gitkeep e index.html de la estructura
 apps/media/**
 !apps/media/**/
 !apps/media/**/.gitkeep
+!apps/media/**/index.html
 
 # Variables de entorno
 .env

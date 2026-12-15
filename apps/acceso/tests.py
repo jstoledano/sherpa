@@ -6,7 +6,9 @@ from datetime import date, timedelta
 from pathlib import Path
 from unittest.mock import patch
 
+from django.conf import settings
 from django.contrib.auth.models import Permission, User
+from django.contrib.sessions.models import Session
 from django.core import mail
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.db import close_old_connections
@@ -33,6 +35,7 @@ MAGIC_SETTINGS = {
     "MAGIC_LINK_MAX_PER_IP": 20,
     "MAGIC_LINK_WINDOW_MINUTES": 15,
     "MAGIC_LINK_TTL_MINUTES": 15,
+    "SESSION_COOKIE_AGE": 14400,
     "SESSION_COOKIE_SECURE": False,
     "CSRF_COOKIE_SECURE": False,
 }
@@ -200,6 +203,101 @@ class MagicLinkTests(TestCase):
         )
         self.assertEqual(respuesta.status_code, 400)
         self.assertIsNone(MagicLinkToken.objects.get().used_at)
+
+    def test_enlace_vence_quince_minutos_despues_de_emitirse(self):
+        momento = timezone.now()
+        with patch(
+            "apps.acceso.views.timezone.now",
+            return_value=momento,
+        ):
+            self.solicitar(self.usuario.email)
+
+        registro = MagicLinkToken.objects.get()
+        self.assertEqual(
+            registro.expires_at,
+            momento + timedelta(minutes=15),
+        )
+        self.assertIn("vence en 15 minutos", mail.outbox[-1].body)
+
+    def test_enlace_vencido_en_el_limite_exacto_rechazado_sin_consumir(self):
+        self.solicitar(self.usuario.email)
+        token = self.extraer_token()
+        registro = MagicLinkToken.objects.get()
+
+        with patch(
+            "apps.acceso.views.timezone.now",
+            return_value=registro.expires_at,
+        ):
+            respuesta = self.client.post(
+                reverse("magic_link_redeem"),
+                {"token": token},
+            )
+
+        self.assertEqual(respuesta.status_code, 400)
+        registro.refresh_from_db()
+        self.assertIsNone(registro.used_at)
+
+    def test_canje_fija_vencimiento_absoluto_de_cuatro_horas(self):
+        self.solicitar(self.usuario.email)
+        token = self.extraer_token()
+        momento = timezone.now()
+
+        with patch(
+            "apps.acceso.views.timezone.now",
+            return_value=momento,
+        ):
+            respuesta = self.client.post(
+                reverse("magic_link_redeem"),
+                {"token": token},
+            )
+
+        self.assertEqual(respuesta.status_code, 302)
+        self.assertEqual(settings.SESSION_COOKIE_AGE, 14400)
+        vencimiento = momento + timedelta(seconds=14400)
+        self.assertEqual(
+            self.client.session.get_expiry_date(),
+            vencimiento,
+        )
+        sesion_db = Session.objects.get(
+            session_key=self.client.session.session_key
+        )
+        self.assertEqual(sesion_db.expire_date, vencimiento)
+        sesion = self.client.session
+        sesion["actividad"] = "prueba"
+        sesion.save()
+        sesion_db.refresh_from_db()
+        self.assertEqual(sesion_db.expire_date, vencimiento)
+        self.assertEqual(
+            self.client.session.get_expiry_date(),
+            vencimiento,
+        )
+
+    def test_reuso_con_sesion_activa_conserva_sesion_y_vencimiento(self):
+        self.solicitar(self.usuario.email)
+        token = self.extraer_token()
+        self.client.post(
+            reverse("magic_link_redeem"),
+            {"token": token},
+        )
+        usuario_id = self.client.session["_auth_user_id"]
+        vencimiento = self.client.session.get_expiry_date()
+
+        respuesta = self.client.post(
+            reverse("magic_link_redeem"),
+            {"token": token},
+        )
+
+        self.assertEqual(respuesta.status_code, 400)
+        self.assertEqual(
+            self.client.session["_auth_user_id"],
+            usuario_id,
+        )
+        self.assertEqual(
+            self.client.session.get_expiry_date(),
+            vencimiento,
+        )
+        confirmacion = self.client.get(reverse("magic_link_confirm"))
+        self.assertEqual(confirmacion.status_code, 302)
 
     def test_cuenta_desactivada_al_canjear_rechazada(self):
         self.solicitar(self.usuario.email)
@@ -481,6 +579,39 @@ class CartografiaAccessTests(TestCase):
         respuesta = self.client.get("/")
         self.assertEqual(respuesta.status_code, 302)
         self.assertEqual(respuesta.url, reverse("login"))
+
+    def test_sesion_vencida_muestra_aviso_especifico(self):
+        self.client.force_login(self.lector)
+        sesion = self.client.session
+        sesion.set_expiry(timezone.now() - timedelta(seconds=1))
+        sesion.save()
+
+        respuesta = self.client.get(reverse("cartografia:index"))
+        self.assertEqual(respuesta.status_code, 302)
+        pantalla = self.client.get(respuesta.url)
+        self.assertEqual(pantalla.status_code, 200)
+        self.assertContains(
+            pantalla,
+            "Tu sesión terminó. Solicita un nuevo enlace para continuar",
+        )
+
+    def test_anonimo_sin_cookie_muestra_aviso_generico(self):
+        cliente = Client()
+        respuesta = cliente.get(reverse("cartografia:index"))
+        self.assertEqual(respuesta.status_code, 302)
+        pantalla = cliente.get(respuesta.url)
+        self.assertEqual(pantalla.status_code, 200)
+        self.assertContains(
+            pantalla,
+            "Solicita un enlace para continuar",
+        )
+        self.assertNotContains(pantalla, "Tu sesión terminó")
+
+    def test_usuario_sin_permisos_no_accede_al_admin(self):
+        self.client.force_login(self.sin_permiso)
+        respuesta = self.client.get("/admin/")
+        self.assertEqual(respuesta.status_code, 302)
+        self.assertTrue(respuesta.url.startswith("/admin/login/"))
 
     def test_sin_permiso_descargas_y_pdfs_403(self):
         self.client.force_login(self.sin_permiso)

@@ -16,8 +16,16 @@ class CartografiaLoginRequiredMiddleware:
             if ruta.startswith("/cartografia/") or ruta.startswith(
                 media_pusinex
             ):
+                motivo = (
+                    "sesion"
+                    if request.COOKIES.get(settings.SESSION_COOKIE_NAME)
+                    else "acceso"
+                )
                 query = urlencode(
-                    {"next": request.get_full_path()}
+                    {
+                        "next": request.get_full_path(),
+                        "motivo": motivo,
+                    }
                 )
                 return redirect(
                     f"{settings.LOGIN_URL}?{query}"
