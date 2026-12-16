@@ -1,10 +1,12 @@
 import hashlib
+import json
 import re
 import tempfile
 import threading
 from datetime import date, timedelta
 from pathlib import Path
 from unittest.mock import patch
+from urllib.error import URLError
 
 from django.conf import settings
 from django.contrib.auth.models import Permission, User
@@ -15,6 +17,7 @@ from django.db import close_old_connections
 from django.test import (
     Client,
     RequestFactory,
+    SimpleTestCase,
     TestCase,
     TransactionTestCase,
     override_settings,
@@ -32,7 +35,8 @@ from apps.cartografia.models import (
     Seccion,
 )
 
-from .models import MagicLinkRequest, MagicLinkToken
+from .models import MagicLinkQuota, MagicLinkRequest, MagicLinkToken
+from .turnstile import TurnstileResult, verificar_turnstile
 from .views import _client_ip
 
 MAGIC_SETTINGS = {
@@ -42,10 +46,132 @@ MAGIC_SETTINGS = {
     "MAGIC_LINK_MAX_PER_IP": 20,
     "MAGIC_LINK_WINDOW_MINUTES": 15,
     "MAGIC_LINK_TTL_MINUTES": 15,
-    "SESSION_COOKIE_AGE": 14400,
+    "MAGIC_LINK_DAILY_GLOBAL_LIMIT": 30,
+    "MAGIC_LINK_DAILY_PER_EMAIL_LIMIT": 4,
+    "MAGIC_LINK_EMAIL_COOLDOWN_SECONDS": 0,
+    "CLOUDFLARE_SITE_KEY": "test-site-key",
+    "CLOUDFLARE_SECRET_KEY": "test-secret",
+    "TURNSTILE_TIMEOUT_SECONDS": 5,
+    "TURNSTILE_MAX_AGE_SECONDS": 300,
+    "SESSION_COOKIE_AGE": 28800,
     "SESSION_COOKIE_SECURE": False,
     "CSRF_COOKIE_SECURE": False,
 }
+
+
+class _RespuestaSiteverify:
+    def __init__(self, payload):
+        self.payload = payload
+
+    def read(self, limite=-1):
+        return json.dumps(self.payload).encode("utf-8")
+
+
+@override_settings(
+    CLOUDFLARE_SECRET_KEY="test-secret",
+    TURNSTILE_TIMEOUT_SECONDS=5,
+    TURNSTILE_MAX_AGE_SECONDS=300,
+)
+class TurnstileSiteverifyTests(SimpleTestCase):
+    def _respuesta(self, **cambios):
+        payload = {
+            "success": True,
+            "hostname": "testserver",
+            "challenge_ts": timezone.now().isoformat().replace(
+                "+00:00",
+                "Z",
+            ),
+        }
+        payload.update(cambios)
+        return _RespuestaSiteverify(payload)
+
+    def test_siteverify_valido(self):
+        with patch(
+            "apps.acceso.turnstile.urlopen",
+            return_value=self._respuesta(),
+        ):
+            resultado = verificar_turnstile(
+                "token",
+                expected_hostname="testserver",
+            )
+
+        self.assertTrue(resultado.ok)
+
+    def test_siteverify_invalido(self):
+        with patch(
+            "apps.acceso.turnstile.urlopen",
+            return_value=self._respuesta(
+                success=False,
+                **{"error-codes": ["invalid-input-response"]},
+            ),
+        ):
+            resultado = verificar_turnstile(
+                "token",
+                expected_hostname="testserver",
+            )
+
+        self.assertFalse(resultado.ok)
+        self.assertEqual(resultado.reason, "invalid")
+
+    def test_siteverify_expirado(self):
+        vencido = (
+            timezone.now() - timedelta(seconds=301)
+        ).isoformat().replace("+00:00", "Z")
+
+        with patch(
+            "apps.acceso.turnstile.urlopen",
+            return_value=self._respuesta(challenge_ts=vencido),
+        ):
+            resultado = verificar_turnstile(
+                "token",
+                expected_hostname="testserver",
+            )
+
+        self.assertFalse(resultado.ok)
+        self.assertEqual(resultado.reason, "expired")
+
+    def test_siteverify_hostname_incorrecto(self):
+        with patch(
+            "apps.acceso.turnstile.urlopen",
+            return_value=self._respuesta(hostname="otro.example"),
+        ):
+            resultado = verificar_turnstile(
+                "token",
+                expected_hostname="testserver",
+            )
+
+        self.assertFalse(resultado.ok)
+        self.assertEqual(resultado.reason, "invalid")
+
+    def test_siteverify_duplicado(self):
+        with patch(
+            "apps.acceso.turnstile.urlopen",
+            return_value=self._respuesta(
+                success=False,
+                **{"error-codes": ["timeout-or-duplicate"]},
+            ),
+        ):
+            resultado = verificar_turnstile(
+                "token",
+                expected_hostname="testserver",
+            )
+
+        self.assertFalse(resultado.ok)
+        self.assertEqual(resultado.reason, "expired")
+
+    def test_siteverify_no_disponible(self):
+        with patch(
+            "apps.acceso.turnstile.urlopen",
+            side_effect=URLError("sin conexión"),
+        ):
+            resultado = verificar_turnstile(
+                "token",
+                expected_hostname="testserver",
+            )
+
+        self.assertFalse(resultado.ok)
+        self.assertEqual(resultado.reason, "unavailable")
+        self.assertTrue(resultado.retryable)
 
 
 @override_settings(**MAGIC_SETTINGS)
@@ -76,9 +202,18 @@ class MagicLinkTests(TestCase):
 
     def setUp(self):
         mail.outbox = []
+        self._turnstile = patch(
+            "apps.acceso.views.verificar_turnstile",
+            return_value=TurnstileResult(ok=True, reason="ok"),
+        )
+        self._turnstile.start()
+        self.addCleanup(self._turnstile.stop)
 
-    def solicitar(self, email):
-        return self.client.post(reverse("login"), {"email": email})
+    def solicitar(self, email, token=""):
+        datos = {"email": email}
+        if token:
+            datos["cf-turnstile-response"] = token
+        return self.client.post(reverse("login"), datos)
 
     def extraer_token(self):
         self.assertTrue(mail.outbox)
@@ -247,7 +382,7 @@ class MagicLinkTests(TestCase):
         registro.refresh_from_db()
         self.assertIsNone(registro.used_at)
 
-    def test_canje_fija_vencimiento_absoluto_de_cuatro_horas(self):
+    def test_canje_fija_vencimiento_absoluto_de_ocho_horas(self):
         self.solicitar(self.usuario.email)
         token = self.extraer_token()
         momento = timezone.now()
@@ -262,8 +397,8 @@ class MagicLinkTests(TestCase):
             )
 
         self.assertEqual(respuesta.status_code, 302)
-        self.assertEqual(settings.SESSION_COOKIE_AGE, 14400)
-        vencimiento = momento + timedelta(seconds=14400)
+        self.assertEqual(settings.SESSION_COOKIE_AGE, 28800)
+        vencimiento = momento + timedelta(seconds=28800)
         self.assertEqual(
             self.client.session.get_expiry_date(),
             vencimiento,
@@ -479,6 +614,240 @@ class MagicLinkTests(TestCase):
 
         self.assertEqual(len(mail.outbox), 1)
 
+    def test_turnstile_valido_envia(self):
+        respuesta = self.solicitar(
+            self.usuario.email,
+            token="token-valido",
+        )
+
+        self.assertEqual(respuesta.status_code, 200)
+        self.assertEqual(len(mail.outbox), 1)
+        solicitud = MagicLinkRequest.objects.get()
+        self.assertEqual(
+            solicitud.status,
+            MagicLinkRequest.STATUS_ACCEPTED,
+        )
+        self.assertTrue(solicitud.sent)
+
+    def test_turnstile_invalido_no_envia_y_conserva_correo(self):
+        with patch(
+            "apps.acceso.views.verificar_turnstile",
+            return_value=TurnstileResult(False, "invalid"),
+        ):
+            respuesta = self.solicitar(
+                self.usuario.email,
+                token="token-invalido",
+            )
+
+        self.assertEqual(respuesta.status_code, 400)
+        self.assertContains(
+            respuesta,
+            "No pudimos validar el desafío de seguridad",
+            status_code=400,
+        )
+        self.assertContains(
+            respuesta,
+            'value="autorizado@example.com"',
+            status_code=400,
+        )
+        self.assertEqual(mail.outbox, [])
+        self.assertFalse(MagicLinkToken.objects.exists())
+        solicitud = MagicLinkRequest.objects.get()
+        self.assertEqual(
+            solicitud.status,
+            MagicLinkRequest.STATUS_BLOCKED,
+        )
+        self.assertEqual(
+            solicitud.blocked_reason,
+            MagicLinkRequest.REASON_TURNSTILE_INVALID,
+        )
+
+    def test_turnstile_expirado_no_envia(self):
+        with patch(
+            "apps.acceso.views.verificar_turnstile",
+            return_value=TurnstileResult(False, "expired"),
+        ):
+            respuesta = self.solicitar(
+                self.usuario.email,
+                token="token-expirado",
+            )
+
+        self.assertEqual(respuesta.status_code, 400)
+        self.assertContains(
+            respuesta,
+            "venció o ya fue utilizado",
+            status_code=400,
+        )
+        self.assertEqual(mail.outbox, [])
+
+    def test_turnstile_no_disponible_fail_closed(self):
+        with patch(
+            "apps.acceso.views.verificar_turnstile",
+            return_value=TurnstileResult(
+                False,
+                "unavailable",
+                retryable=True,
+            ),
+        ):
+            respuesta = self.solicitar(
+                self.usuario.email,
+                token="token-caido",
+            )
+
+        self.assertEqual(respuesta.status_code, 503)
+        self.assertContains(
+            respuesta,
+            "no está disponible temporalmente",
+            status_code=503,
+        )
+        self.assertContains(
+            respuesta,
+            'value="autorizado@example.com"',
+            status_code=503,
+        )
+        self.assertEqual(mail.outbox, [])
+
+    def test_turnstile_token_reutilizado_bloqueado(self):
+        self.solicitar(
+            self.usuario.email,
+            token="token-repetido",
+        )
+        respuesta = self.solicitar(
+            self.usuario.email,
+            token="token-repetido",
+        )
+
+        self.assertEqual(respuesta.status_code, 400)
+        self.assertContains(
+            respuesta,
+            "venció o ya fue utilizado",
+            status_code=400,
+        )
+        self.assertEqual(len(mail.outbox), 1)
+        self.assertTrue(
+            MagicLinkRequest.objects.filter(
+                blocked_reason=MagicLinkRequest.REASON_TURNSTILE_DUPLICATE,
+            ).exists()
+        )
+
+    def test_limite_diario_global(self):
+        with self.settings(
+            MAGIC_LINK_DAILY_GLOBAL_LIMIT=1,
+            MAGIC_LINK_DAILY_PER_EMAIL_LIMIT=10,
+            MAGIC_LINK_EMAIL_COOLDOWN_SECONDS=0,
+            MAGIC_LINK_MAX_PER_EMAIL=10,
+            MAGIC_LINK_MAX_PER_IP=100,
+        ):
+            self.solicitar(self.usuario.email)
+            respuesta = self.solicitar(self.usuario.email)
+
+        self.assertEqual(respuesta.status_code, 200)
+        self.assertEqual(len(mail.outbox), 1)
+        self.assertTrue(
+            MagicLinkRequest.objects.filter(
+                blocked_reason=MagicLinkRequest.REASON_DAILY_GLOBAL,
+            ).exists()
+        )
+
+    def test_limite_diario_por_correo(self):
+        with self.settings(
+            MAGIC_LINK_DAILY_GLOBAL_LIMIT=10,
+            MAGIC_LINK_DAILY_PER_EMAIL_LIMIT=1,
+            MAGIC_LINK_EMAIL_COOLDOWN_SECONDS=0,
+            MAGIC_LINK_MAX_PER_EMAIL=10,
+            MAGIC_LINK_MAX_PER_IP=100,
+        ):
+            self.solicitar(self.usuario.email)
+            self.solicitar(self.usuario.email)
+
+        self.assertEqual(len(mail.outbox), 1)
+        self.assertTrue(
+            MagicLinkRequest.objects.filter(
+                blocked_reason=MagicLinkRequest.REASON_DAILY_EMAIL,
+            ).exists()
+        )
+
+    def test_cooldown_y_recuperacion(self):
+        with self.settings(
+            MAGIC_LINK_DAILY_GLOBAL_LIMIT=10,
+            MAGIC_LINK_DAILY_PER_EMAIL_LIMIT=10,
+            MAGIC_LINK_EMAIL_COOLDOWN_SECONDS=120,
+            MAGIC_LINK_MAX_PER_EMAIL=10,
+            MAGIC_LINK_MAX_PER_IP=100,
+        ):
+            self.solicitar(self.usuario.email)
+            respuesta = self.solicitar(self.usuario.email)
+
+            self.assertEqual(respuesta.status_code, 200)
+            self.assertEqual(len(mail.outbox), 1)
+
+            cuota = MagicLinkQuota.objects.get(
+                day=timezone.localdate(),
+                email=self.usuario.email,
+            )
+            cuota.last_attempt_at = timezone.now() - timedelta(
+                seconds=121
+            )
+            cuota.save(update_fields=["last_attempt_at"])
+
+            self.solicitar(self.usuario.email)
+
+        self.assertEqual(len(mail.outbox), 2)
+        self.assertTrue(
+            MagicLinkRequest.objects.filter(
+                blocked_reason=MagicLinkRequest.REASON_COOLDOWN,
+            ).exists()
+        )
+
+    def test_cuota_diaria_se_reinicia_al_dia_siguiente(self):
+        with self.settings(
+            MAGIC_LINK_DAILY_GLOBAL_LIMIT=1,
+            MAGIC_LINK_DAILY_PER_EMAIL_LIMIT=10,
+            MAGIC_LINK_EMAIL_COOLDOWN_SECONDS=0,
+            MAGIC_LINK_MAX_PER_EMAIL=10,
+            MAGIC_LINK_MAX_PER_IP=100,
+        ):
+            self.solicitar(self.usuario.email)
+            self.solicitar(self.usuario.email)
+            self.assertEqual(len(mail.outbox), 1)
+
+            with patch(
+                "apps.acceso.limites.timezone.localdate",
+                return_value=timezone.localdate() + timedelta(days=1),
+            ):
+                self.solicitar(self.usuario.email)
+
+        self.assertEqual(len(mail.outbox), 2)
+
+    def test_fallo_mailgun_no_consume_cuota(self):
+        with patch(
+            "apps.acceso.views.EmailMessage.send",
+            side_effect=RuntimeError("fallo de Mailgun"),
+        ):
+            respuesta = self.solicitar(self.usuario.email)
+
+        self.assertEqual(respuesta.status_code, 200)
+        self.assertContains(
+            respuesta,
+            "Si el correo está registrado y autorizado",
+        )
+        self.assertEqual(mail.outbox, [])
+        self.assertFalse(MagicLinkToken.objects.exists())
+
+        solicitud = MagicLinkRequest.objects.get()
+        self.assertEqual(
+            solicitud.status,
+            MagicLinkRequest.STATUS_FAILED,
+        )
+        self.assertFalse(solicitud.sent)
+
+        cuota = MagicLinkQuota.objects.get(
+            day=timezone.localdate(),
+            email=self.usuario.email,
+        )
+        self.assertEqual(cuota.reserved, 0)
+        self.assertEqual(cuota.accepted, 0)
+
 
 @override_settings(
     TRUSTED_PROXY_IPS=["10.0.0.0/8", "2001:db8::/32"],
@@ -546,6 +915,13 @@ class MagicLinkConcurrentTests(TransactionTestCase):
 
     def setUp(self):
         mail.outbox = []
+        self._turnstile = patch(
+            "apps.acceso.views.verificar_turnstile",
+            return_value=TurnstileResult(ok=True, reason="ok"),
+        )
+        self._turnstile.start()
+        self.addCleanup(self._turnstile.stop)
+
         self.usuario = User.objects.create_user(
             "concurrente",
             email="concurrente@example.com",
@@ -600,6 +976,56 @@ class MagicLinkConcurrentTests(TransactionTestCase):
 
         self.assertEqual(sorted(resultados), [302, 400])
         self.assertIsNotNone(MagicLinkToken.objects.get().used_at)
+
+    def test_limite_diario_concurrente_solo_uno_gana(self):
+        with self.settings(
+            MAGIC_LINK_DAILY_GLOBAL_LIMIT=1,
+            MAGIC_LINK_DAILY_PER_EMAIL_LIMIT=10,
+            MAGIC_LINK_EMAIL_COOLDOWN_SECONDS=0,
+            MAGIC_LINK_MAX_PER_EMAIL=10,
+            MAGIC_LINK_MAX_PER_IP=100,
+        ):
+            barrera = threading.Barrier(2, timeout=10)
+            resultados = []
+
+            def solicitar():
+                close_old_connections()
+                cliente = Client()
+                try:
+                    barrera.wait()
+                    respuesta = cliente.post(
+                        reverse("login"),
+                        {"email": self.usuario.email},
+                    )
+                    resultados.append(respuesta.status_code)
+                except Exception as exc:
+                    resultados.append(type(exc).__name__)
+                finally:
+                    close_old_connections()
+
+            hilos = [
+                threading.Thread(target=solicitar)
+                for _ in range(2)
+            ]
+            for hilo in hilos:
+                hilo.start()
+            for hilo in hilos:
+                hilo.join(timeout=15)
+
+        self.assertEqual(resultados, [200, 200])
+        self.assertEqual(
+            MagicLinkRequest.objects.filter(
+                status=MagicLinkRequest.STATUS_ACCEPTED,
+            ).count(),
+            1,
+        )
+        self.assertEqual(
+            MagicLinkRequest.objects.filter(
+                blocked_reason=MagicLinkRequest.REASON_DAILY_GLOBAL,
+            ).count(),
+            1,
+        )
+        self.assertEqual(len(mail.outbox), 1)
 
 
 @override_settings(
@@ -842,6 +1268,22 @@ class CartografiaAccessTests(TestCase):
         self.assertIn("https://unpkg.com", csp)
         self.assertIn("https://maps.google.com", csp)
         self.assertIn("https://www.google.com", csp)
+        self.assertIn("https://challenges.cloudflare.com", csp)
+        self.assertIn(
+            "script-src 'self' 'unsafe-inline' https://cdn.tailwindcss.com "
+            "https://cdn.jsdelivr.net https://cdnjs.cloudflare.com "
+            "https://unpkg.com https://challenges.cloudflare.com",
+            csp,
+        )
+        self.assertIn(
+            "connect-src 'self' https://challenges.cloudflare.com",
+            csp,
+        )
+        self.assertIn(
+            "frame-src 'self' https://maps.google.com "
+            "https://www.google.com https://challenges.cloudflare.com",
+            csp,
+        )
         self.assertNotIn("'unsafe-eval'", csp)
         self.assertNotIn("cdn.polyfill.io", csp)
         self.assertNotIn("code.jquery.com", csp)

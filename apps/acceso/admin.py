@@ -1,11 +1,19 @@
 from django.contrib import admin
 
-from .models import MagicLinkRequest, MagicLinkToken
+from .models import MagicLinkQuota, MagicLinkRequest, MagicLinkToken
 
 
 @admin.register(MagicLinkRequest)
 class MagicLinkRequestAdmin(admin.ModelAdmin):
-    list_display = ("email", "user", "ip", "created_at", "sent")
+    list_display = (
+        "email",
+        "user",
+        "ip",
+        "created_at",
+        "sent",
+        "status",
+        "blocked_reason",
+    )
     search_fields = ("email",)
     readonly_fields = (
         "email",
@@ -13,6 +21,9 @@ class MagicLinkRequestAdmin(admin.ModelAdmin):
         "user",
         "created_at",
         "sent",
+        "status",
+        "blocked_reason",
+        "turnstile_token_hash",
     )
 
     def has_add_permission(self, request):
@@ -41,6 +52,31 @@ class MagicLinkTokenAdmin(admin.ModelAdmin):
         "requested_ip",
     )
     exclude = ("token_hash",)
+
+    def has_add_permission(self, request):
+        return False
+
+    def has_change_permission(self, request, obj=None):
+        return False
+
+
+@admin.register(MagicLinkQuota)
+class MagicLinkQuotaAdmin(admin.ModelAdmin):
+    list_display = (
+        "day",
+        "email",
+        "reserved",
+        "accepted",
+        "last_attempt_at",
+    )
+    search_fields = ("email",)
+    readonly_fields = (
+        "day",
+        "email",
+        "reserved",
+        "accepted",
+        "last_attempt_at",
+    )
 
     def has_add_permission(self, request):
         return False

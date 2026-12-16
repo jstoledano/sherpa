@@ -3,7 +3,11 @@ from datetime import timedelta
 from django.core.management.base import BaseCommand
 from django.utils import timezone
 
-from apps.acceso.models import MagicLinkRequest, MagicLinkToken
+from apps.acceso.models import (
+    MagicLinkQuota,
+    MagicLinkRequest,
+    MagicLinkToken,
+)
 
 
 class Command(BaseCommand):
@@ -26,10 +30,13 @@ class Command(BaseCommand):
         solicitudes, _ = MagicLinkRequest.objects.filter(
             created_at__lt=limite
         ).delete()
+        cuotas, _ = MagicLinkQuota.objects.filter(
+            day__lt=timezone.localdate(limite)
+        ).delete()
 
         self.stdout.write(
             self.style.SUCCESS(
                 f"Registros eliminados: {tokens} tokens, "
-                f"{solicitudes} solicitudes."
+                f"{solicitudes} solicitudes, {cuotas} cuotas."
             )
         )

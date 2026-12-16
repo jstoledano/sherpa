@@ -150,12 +150,45 @@ docker compose up -d
 | `MAGIC_LINK_MAX_PER_EMAIL` | `5` | Solicitudes por correo en la ventana |
 | `MAGIC_LINK_MAX_PER_IP` | `20` | Solicitudes por IP en la ventana |
 | `MAGIC_LINK_REQUIRED_PERMISSION` | `cartografia.view_seccion` | Permiso mínimo para recibir el enlace |
-| `SESSION_COOKIE_AGE` | `14400` | Vigencia máxima de la sesión desde el ingreso (4 horas) |
+| `MAGIC_LINK_DAILY_GLOBAL_LIMIT` | `30` | Envíos aceptados o en vuelo por día |
+| `MAGIC_LINK_DAILY_PER_EMAIL_LIMIT` | `4` | Envíos aceptados o en vuelo por correo y día |
+| `MAGIC_LINK_EMAIL_COOLDOWN_SECONDS` | `120` | Espera mínima entre solicitudes del mismo correo |
+| `SESSION_COOKIE_AGE` | `28800` | Vigencia máxima de la sesión desde el ingreso (8 horas) |
 | `SESSION_COOKIE_SECURE` | `not DEBUG` | Cookie de sesión solo HTTPS en producción |
 | `CSRF_COOKIE_SECURE` | `not DEBUG` | Cookie CSRF solo HTTPS en producción |
 
 El permiso `cartografia.view_seccion` se asigna desde la administración de
 Django. Si una cuenta no lo tiene, no recibe enlace aunque esté activa.
+
+**Turnstile**
+
+| Variable | Valor por defecto | Uso |
+|---|---|---|
+| `CLOUDFLARE_SITE_KEY` | Vacío | Clave pública del widget; obligatoria en producción |
+| `CLOUDFLARE_SECRET_KEY` | Vacío | Secreto de Siteverify; no se registra ni se envía al navegador |
+
+El login exige un desafío Turnstile en modo Managed. El servidor valida
+Siteverify, el `hostname` de la petición y la antigüedad de `challenge_ts`
+(300 s); además, el token solo puede usarse una vez. Si Cloudflare no responde
+en 5 s, la configuración falta o la respuesta no es válida, no se envía nada a
+Mailgun (fail closed).
+
+Los límites diarios se calculan en `America/Mexico_City` y usan contadores
+persistentes en `MagicLinkQuota`. La cuota se reserva antes de llamar a
+Mailgun; si el proveedor falla, la reserva se libera y la solicitud queda como
+`failed`. Los bloqueos se registran en `MagicLinkRequest` con `status=blocked`
+y `blocked_reason`, sin revelar el motivo al cliente.
+
+Para verificar el consumo, consulta `MagicLinkQuota` en el Admin de Django o:
+
+```bash
+docker compose exec sherpa python manage.py shell -c \
+  "from django.utils import timezone; from apps.acceso.models import MagicLinkQuota; print(list(MagicLinkQuota.objects.filter(day=timezone.localdate()).values()))"
+```
+
+CSP autoriza `https://challenges.cloudflare.com` en `script-src`,
+`connect-src` y `frame-src`, y conserva Google Maps (`maps.google.com` y
+`www.google.com`), Leaflet, CARTO y las demás integraciones existentes.
 
 **Cartografía**
 
@@ -288,7 +321,24 @@ ALLOWED_HOSTS=sgc.tlax.net
 CSRF_TRUSTED_ORIGINS=https://sgc.tlax.net
 SESSION_COOKIE_SECURE=True
 CSRF_COOKIE_SECURE=True
+CLOUDFLARE_SITE_KEY=<site-key>
+CLOUDFLARE_SECRET_KEY=<secret-key>
+MAGIC_LINK_DAILY_GLOBAL_LIMIT=30
+MAGIC_LINK_DAILY_PER_EMAIL_LIMIT=4
+MAGIC_LINK_EMAIL_COOLDOWN_SECONDS=120
 ```
+
+El Compose compartido ya reenvía todas las claves de `sherpa.env` al servicio
+`sherpa`. Si `~/.sherpa_env` cambió, sincroniza antes de reconstruir:
+
+```bash
+sed 's/^export //' /home/javier/.sherpa_env > ./sherpa.env
+chmod 600 ./sherpa.env
+```
+
+La reconstrucción de la imagen y la recreación del servicio las realiza el
+responsable del despliegue; `entrypoint.sh` aplica `migrate` al arrancar. No
+modifiques `docker-compose.yml` para estas variables.
 
 Pendientes conocidos de producción:
 

@@ -121,7 +121,7 @@ CSRF_COOKIE_SECURE = env_bool("CSRF_COOKIE_SECURE", not DEBUG)
 CSRF_COOKIE_HTTPONLY = True
 CSRF_COOKIE_SAMESITE = "Lax"
 SESSION_COOKIE_AGE = int(
-    os.environ.get("SESSION_COOKIE_AGE", "14400")
+    os.environ.get("SESSION_COOKIE_AGE", "28800")
 )
 SECURE_REFERRER_POLICY = "same-origin"
 
@@ -134,14 +134,16 @@ CSP_POLICY = " ".join(
         "form-action 'self'",
         "script-src 'self' 'unsafe-inline' "
         "https://cdn.tailwindcss.com https://cdn.jsdelivr.net "
-        "https://cdnjs.cloudflare.com https://unpkg.com",
+        "https://cdnjs.cloudflare.com https://unpkg.com "
+        "https://challenges.cloudflare.com",
         "style-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net "
         "https://unpkg.com",
         "img-src 'self' data: blob: https://basemaps.cartocdn.com "
         "https://*.basemaps.cartocdn.com https://unpkg.com",
         "font-src 'self' data: https://cdn.jsdelivr.net",
-        "connect-src 'self'",
-        "frame-src 'self' https://maps.google.com https://www.google.com",
+        "connect-src 'self' https://challenges.cloudflare.com",
+        "frame-src 'self' https://maps.google.com https://www.google.com "
+        "https://challenges.cloudflare.com",
         "worker-src 'self' blob:",
         "manifest-src 'self'",
     ]
@@ -167,6 +169,23 @@ MAGIC_LINK_MAX_PER_IP = int(
 MAGIC_LINK_REQUIRED_PERMISSION = os.environ.get(
     "MAGIC_LINK_REQUIRED_PERMISSION",
     "cartografia.view_seccion",
+)
+MAGIC_LINK_DAILY_GLOBAL_LIMIT = int(
+    os.environ.get("MAGIC_LINK_DAILY_GLOBAL_LIMIT", "30")
+)
+MAGIC_LINK_DAILY_PER_EMAIL_LIMIT = int(
+    os.environ.get("MAGIC_LINK_DAILY_PER_EMAIL_LIMIT", "4")
+)
+MAGIC_LINK_EMAIL_COOLDOWN_SECONDS = int(
+    os.environ.get("MAGIC_LINK_EMAIL_COOLDOWN_SECONDS", "120")
+)
+CLOUDFLARE_SITE_KEY = os.environ.get("CLOUDFLARE_SITE_KEY", "")
+CLOUDFLARE_SECRET_KEY = os.environ.get("CLOUDFLARE_SECRET_KEY", "")
+TURNSTILE_TIMEOUT_SECONDS = int(
+    os.environ.get("TURNSTILE_TIMEOUT_SECONDS", "5")
+)
+TURNSTILE_MAX_AGE_SECONDS = int(
+    os.environ.get("TURNSTILE_MAX_AGE_SECONDS", "300")
 )
 
 CARTO_BASEMAPS_API_KEY = os.environ.get("CARTO_BASEMAPS_API_KEY", "")

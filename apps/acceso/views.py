@@ -9,7 +9,7 @@ from django.conf import settings
 from django.contrib.auth import login
 from django.contrib.auth.models import User
 from django.core.mail import EmailMessage
-from django.db import transaction
+from django.db import IntegrityError, transaction
 from django.shortcuts import redirect, render
 from django.urls import reverse
 from django.utils import timezone
@@ -18,7 +18,14 @@ from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_POST
 
 from .forms import SolicitarAccesoForm
+from .limites import (
+    confirmar_envio,
+    motivo_ventana,
+    registrar_bloqueo_turnstile,
+    registrar_solicitud,
+)
 from .models import MagicLinkRequest, MagicLinkToken
+from .turnstile import verificar_turnstile
 
 logger = logging.getLogger("acceso")
 
@@ -173,28 +180,46 @@ def _next_de_peticion(request):
 
 
 def _rate_limit_ok(email, ip):
-    ventana = timezone.now() - timedelta(
-        minutes=settings.MAGIC_LINK_WINDOW_MINUTES
+    return motivo_ventana(email, ip) == ""
+
+
+def _hostname_de_peticion(request):
+    host = request.get_host().strip().lower()
+
+    if host.startswith("["):
+        return host[1:].split("]", 1)[0]
+
+    return host.split(":", 1)[0]
+
+
+def _mensaje_turnstile(resultado):
+    if resultado.reason == "expired":
+        return (
+            "El desafío de seguridad venció o ya fue utilizado. "
+            "Intenta de nuevo."
+        )
+
+    if resultado.retryable:
+        return (
+            "El servicio de verificación no está disponible temporalmente. "
+            "Intenta de nuevo en unos minutos."
+        )
+
+    return (
+        "No pudimos validar el desafío de seguridad. "
+        "Intenta de nuevo."
     )
 
-    solicitudes_email = MagicLinkRequest.objects.filter(
-        email__iexact=email,
-        created_at__gte=ventana,
-    ).count()
 
-    if solicitudes_email >= settings.MAGIC_LINK_MAX_PER_EMAIL:
-        return False
-
-    if ip:
-        solicitudes_ip = MagicLinkRequest.objects.filter(
-            ip=ip,
-            created_at__gte=ventana,
-        ).count()
-
-        if solicitudes_ip >= settings.MAGIC_LINK_MAX_PER_IP:
-            return False
-
-    return True
+def _contexto_solicitud(request, formulario, next_url, **extra):
+    contexto = {
+        "form": formulario,
+        "aviso": _aviso_de_acceso(request),
+        "next": next_url or "",
+        "turnstile_site_key": settings.CLOUDFLARE_SITE_KEY,
+    }
+    contexto.update(extra)
+    return contexto
 
 
 def _enviar_enlace(
@@ -202,66 +227,88 @@ def _enviar_enlace(
     usuario,
     email,
     ip,
-    solicitud,
+    reserva,
     next_url=None,
 ):
-    token = secrets.token_urlsafe(48)
-    token_hash = hashlib.sha256(token.encode("utf-8")).hexdigest()
-    expira = timezone.now() + timedelta(
-        minutes=settings.MAGIC_LINK_TTL_MINUTES
-    )
-
-    MagicLinkToken.objects.filter(
-        user=usuario,
-        used_at__isnull=True,
-    ).delete()
-
-    registro = MagicLinkToken.objects.create(
-        user=usuario,
-        email=email,
-        token_hash=token_hash,
-        expires_at=expira,
-        requested_ip=ip,
-    )
-
-    confirmacion = request.build_absolute_uri(
-        reverse("magic_link_confirm")
-    )
-    if next_url:
-        confirmacion = f"{confirmacion}?{urlencode({'next': next_url})}"
-    enlace = confirmacion + "#" + token
-
-    mensaje = EmailMessage(
-        "Acceso al Cuadro de Mando Integral",
-        (
-            "Hola:\n\n"
-            "Recibimos una solicitud para entrar al Cuadro de Mando "
-            "Integral.\n\n"
-            f"Abre este enlace para entrar:\n{enlace}\n\n"
-            f"El enlace vence en {settings.MAGIC_LINK_TTL_MINUTES} "
-            "minutos y solo puede usarse una vez.\n\n"
-            "Si no solicitaste este acceso, ignora este mensaje.\n"
-        ),
-        settings.DEFAULT_FROM_EMAIL,
-        [email],
-    )
-    mensaje.esp_extra = {
-        "o:tracking-clicks": False,
-        "o:tracking-opens": False,
-    }
+    registro = None
 
     try:
+        token = secrets.token_urlsafe(48)
+        token_hash = hashlib.sha256(token.encode("utf-8")).hexdigest()
+        expira = timezone.now() + timedelta(
+            minutes=settings.MAGIC_LINK_TTL_MINUTES
+        )
+
+        MagicLinkToken.objects.filter(
+            user=usuario,
+            used_at__isnull=True,
+        ).delete()
+
+        registro = MagicLinkToken.objects.create(
+            user=usuario,
+            email=email,
+            token_hash=token_hash,
+            expires_at=expira,
+            requested_ip=ip,
+        )
+
+        confirmacion = request.build_absolute_uri(
+            reverse("magic_link_confirm")
+        )
+        if next_url:
+            confirmacion = (
+                f"{confirmacion}?{urlencode({'next': next_url})}"
+            )
+        enlace = confirmacion + "#" + token
+
+        mensaje = EmailMessage(
+            "Acceso al Cuadro de Mando Integral",
+            (
+                "Hola:\n\n"
+                "Recibimos una solicitud para entrar al Cuadro de Mando "
+                "Integral.\n\n"
+                f"Abre este enlace para entrar:\n{enlace}\n\n"
+                f"El enlace vence en {settings.MAGIC_LINK_TTL_MINUTES} "
+                "minutos y solo puede usarse una vez.\n\n"
+                "Si no solicitaste este acceso, ignora este mensaje.\n"
+            ),
+            settings.DEFAULT_FROM_EMAIL,
+            [email],
+        )
+        mensaje.esp_extra = {
+            "o:tracking-clicks": False,
+            "o:tracking-opens": False,
+        }
+
         mensaje.send(fail_silently=False)
     except Exception as exc:
-        registro.delete()
+        if registro is not None:
+            registro.delete()
+
         logger.error(
-            "No fue posible enviar el enlace de acceso (%s).",
+            "No fue posible enviar el enlace de acceso (%s, status=%s).",
+            type(exc).__name__,
+            getattr(exc, "status_code", None),
+        )
+
+        try:
+            confirmar_envio(reserva, aceptado=False)
+        except Exception as error:
+            logger.error(
+                "No fue posible liberar la cuota de acceso (%s).",
+                type(error).__name__,
+            )
+        return False
+
+    try:
+        confirmar_envio(reserva, aceptado=True)
+    except Exception as exc:
+        logger.error(
+            "No fue posible registrar el envío aceptado (%s).",
             type(exc).__name__,
         )
-        return
 
-    solicitud.sent = True
-    solicitud.save(update_fields=["sent"])
+    return True
 
 
 @never_cache
@@ -283,34 +330,133 @@ def solicitar_acceso(request):
             return render(
                 request,
                 "acceso/solicitar.html",
-                {
-                    "form": formulario,
-                    "aviso": _aviso_de_acceso(request),
-                    "next": next_url or "",
-                },
+                _contexto_solicitud(request, formulario, next_url),
                 status=400,
             )
 
         email = formulario.cleaned_data["email"].strip().lower()
         ip = _client_ip(request)
-        usuario = _usuario_autorizado(email)
-        permitido = _rate_limit_ok(email, ip)
-
-        solicitud = MagicLinkRequest.objects.create(
-            email=email,
-            ip=ip,
-            user=usuario,
+        token = (request.POST.get("cf-turnstile-response") or "").strip()
+        resultado = verificar_turnstile(
+            token,
+            remote_ip=ip,
+            expected_hostname=_hostname_de_peticion(request),
         )
 
-        if permitido and usuario is not None:
-            _enviar_enlace(
-                request,
-                usuario,
-                email,
-                ip,
-                solicitud,
-                next_url=next_url,
+        if not resultado.ok:
+            try:
+                registrar_bloqueo_turnstile(
+                    email=email,
+                    ip=ip,
+                    motivo=resultado.reason,
+                )
+            except Exception as exc:
+                logger.error(
+                    "No fue posible registrar el bloqueo de Turnstile (%s).",
+                    type(exc).__name__,
+                )
+
+            logger.warning(
+                "Solicitud de acceso bloqueada por Turnstile (%s).",
+                resultado.reason,
             )
+            return render(
+                request,
+                "acceso/solicitar.html",
+                _contexto_solicitud(
+                    request,
+                    formulario,
+                    next_url,
+                    turnstile_error=_mensaje_turnstile(resultado),
+                ),
+                status=503 if resultado.retryable else 400,
+            )
+
+        token_hash = (
+            hashlib.sha256(token.encode("utf-8")).hexdigest()
+            if token
+            else None
+        )
+
+        if (
+            token_hash
+            and MagicLinkRequest.objects.filter(
+                turnstile_token_hash=token_hash,
+            ).exists()
+        ):
+            try:
+                registrar_bloqueo_turnstile(
+                    email=email,
+                    ip=ip,
+                    motivo="duplicate",
+                )
+            except Exception as exc:
+                logger.error(
+                    "No fue posible registrar el bloqueo de Turnstile (%s).",
+                    type(exc).__name__,
+                )
+
+            logger.warning(
+                "Solicitud de acceso bloqueada por Turnstile (duplicate)."
+            )
+            return render(
+                request,
+                "acceso/solicitar.html",
+                _contexto_solicitud(
+                    request,
+                    formulario,
+                    next_url,
+                    turnstile_error=(
+                        "El desafío de seguridad venció o ya fue utilizado. "
+                        "Intenta de nuevo."
+                    ),
+                ),
+                status=400,
+            )
+
+        usuario = _usuario_autorizado(email)
+
+        try:
+            reserva = registrar_solicitud(
+                email=email,
+                ip=ip,
+                usuario=usuario,
+                token_hash=token_hash,
+            )
+        except IntegrityError:
+            logger.warning(
+                "Solicitud de acceso bloqueada por Turnstile (duplicate)."
+            )
+            return render(
+                request,
+                "acceso/solicitar.html",
+                _contexto_solicitud(
+                    request,
+                    formulario,
+                    next_url,
+                    turnstile_error=(
+                        "El desafío de seguridad venció o ya fue utilizado. "
+                        "Intenta de nuevo."
+                    ),
+                ),
+                status=400,
+            )
+
+        if not reserva.permitida:
+            logger.warning(
+                "Solicitud de acceso bloqueada (%s).",
+                reserva.motivo,
+            )
+            return render(request, "acceso/enviado.html")
+
+        _enviar_enlace(
+            request,
+            usuario,
+            email,
+            ip,
+            reserva,
+            next_url=next_url,
+        )
 
         return render(request, "acceso/enviado.html")
 
@@ -323,11 +469,7 @@ def solicitar_acceso(request):
     return render(
         request,
         "acceso/solicitar.html",
-        {
-            "form": formulario,
-            "aviso": _aviso_de_acceso(request),
-            "next": next_url or "",
-        },
+        _contexto_solicitud(request, formulario, next_url),
     )
 
 

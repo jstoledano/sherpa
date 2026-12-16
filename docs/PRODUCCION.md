@@ -49,13 +49,25 @@ MAGIC_LINK_WINDOW_MINUTES=15
 MAGIC_LINK_MAX_PER_EMAIL=5
 MAGIC_LINK_MAX_PER_IP=20
 MAGIC_LINK_REQUIRED_PERMISSION=cartografia.view_seccion
-SESSION_COOKIE_AGE=14400
+MAGIC_LINK_DAILY_GLOBAL_LIMIT=30
+MAGIC_LINK_DAILY_PER_EMAIL_LIMIT=4
+MAGIC_LINK_EMAIL_COOLDOWN_SECONDS=120
+CLOUDFLARE_SITE_KEY=<site-key>
+CLOUDFLARE_SECRET_KEY=<secret-key>
+SESSION_COOKIE_AGE=28800
 ```
 
-El fragmento fija además `SESSION_COOKIE_AGE=14400` y
+El fragmento fija además `SESSION_COOKIE_AGE=28800` y
 `MAGIC_LINK_TTL_MINUTES=15` en el bloque `environment` de `sherpa`, por encima
-de lo que pueda contener `sherpa.env`: la sesión vence cuatro horas después del
+de lo que pueda contener `sherpa.env`: la sesión vence ocho horas después del
 ingreso y el enlace quince minutos después de emitirse.
+
+Las variables de Turnstile y de cuota diaria se leen de `sherpa.env`; no hace
+falta modificar el `docker-compose.yml` compartido. El login valida el token
+contra Siteverify, comprueba `hostname` y `challenge_ts` (300 s) y rechaza su
+reutilización. Si Cloudflare no responde en 5 s o falta configuración, no se
+envía correo (fail closed). Los límites diarios usan `MagicLinkQuota` y se
+calculan en `America/Mexico_City`; los fallos de Mailgun liberan la reserva.
 
 Las sesiones abiertas antes del despliegue conservan el `expire_date` que ya
 tenían guardado en la base (hasta 12 horas con la configuración anterior); el
@@ -270,15 +282,20 @@ Django Admin conserva su autenticación y permisos como segunda barrera.
 - `docker compose config` sin errores.
 - `sherpa-db` healthy y `sherpa` running.
 - `manage.py check` sin issues.
-- `showmigrations` con `acceso.0001_initial` y `cartografia` aplicadas.
+- `showmigrations` con `acceso.0001_initial`, `acceso.0002_*` y `cartografia`
+  aplicadas.
 - `DEBUG=False`.
 - `/` y `/cartografia/` sin sesión redirigen a `/login/`.
 - `/login/` no revela si el correo existe.
+- `/login/` muestra el widget Turnstile; un token inválido, vencido, reutilizado
+  o un fallo de Cloudflare no produce envío a Mailgun.
+- La cabecera CSP contiene `https://challenges.cloudflare.com` y conserva
+  `https://maps.google.com` y `https://www.google.com`.
 - Solicitud real de enlace y recepción en el buzón piloto.
 - GET de confirmación no consume; POST con CSRF sí consume.
 - Reuso, expiración a los 15 minutos (incluido el límite exacto), cuenta
   desactivada y canje simultáneo rechazados.
-- La sesión vence cuatro horas después del ingreso, también en el servidor;
+- La sesión vence ocho horas después del ingreso, también en el servidor;
   al volver a una ruta protegida aparece el aviso correspondiente.
 - `/admin`, `/admin/` y `/admin/login/` piden BasicAuth en Traefik; después
   Django Admin conserva login y permisos; `/login/` y Cartografía no piden
@@ -289,8 +306,13 @@ Django Admin conserva su autenticación y permisos como segunda barrera.
 - `/media/pusinex/...` no se sirve directamente.
 - `/static/`, `/static/css/`, `/media/` y `/assets/` no devuelven listados;
   `/assets/` no existe; los estáticos legítimos siguen respondiendo `200`.
-- Logs sin token; token solo en el fragmento del correo y guardado como hash.
+- Logs sin token ni secreto de Turnstile; token solo en el fragmento del correo
+  y guardado como hash.
 - Rate limit por correo e IP activo.
+- Límite diario global, límite diario por correo y enfriamiento de 120 s
+  activos; `MagicLinkQuota` refleja reservas y aceptados.
+- Un fallo de Mailgun deja la solicitud en `failed`, libera la reserva y no
+  incrementa los aceptados.
 - Router de Traefik desactivado durante el piloto y activo al final.
 - Certificado TLS correcto al activar el dominio.
 
