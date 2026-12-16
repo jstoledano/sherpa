@@ -841,6 +841,7 @@ class CartografiaAccessTests(TestCase):
         self.assertIn("basemaps.cartocdn.com", csp)
         self.assertIn("https://unpkg.com", csp)
         self.assertIn("https://maps.google.com", csp)
+        self.assertIn("https://www.google.com", csp)
         self.assertNotIn("'unsafe-eval'", csp)
         self.assertNotIn("cdn.polyfill.io", csp)
         self.assertNotIn("code.jquery.com", csp)

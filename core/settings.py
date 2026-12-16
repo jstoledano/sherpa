@@ -141,7 +141,7 @@ CSP_POLICY = " ".join(
         "https://*.basemaps.cartocdn.com https://unpkg.com",
         "font-src 'self' data: https://cdn.jsdelivr.net",
         "connect-src 'self'",
-        "frame-src 'self' https://maps.google.com",
+        "frame-src 'self' https://maps.google.com https://www.google.com",
         "worker-src 'self' blob:",
         "manifest-src 'self'",
     ]
