@@ -857,6 +857,11 @@ class MunicipioDetail(DetailView):
             "geojson", secciones_qs, geometry_field="geom", fields=("seccion",)
         )
 
+        limite_localidad_geojson = json.dumps(
+            serializar_limites(self.object.limites_localidad.all()),
+            ensure_ascii=False,
+        )
+
         seccion_ids = list(
             secciones_qs.values_list("seccion", flat=True)
         )
@@ -934,6 +939,7 @@ class MunicipioDetail(DetailView):
             {
                 "municipio_geojson": municipio_geo,
                 "secciones_geojson": secciones_geo,
+                "limite_localidad_geojson": limite_localidad_geojson,
                 "secciones_conteo": secciones_totales,
                 "secciones": secciones_qs,
                 "comunidades_municipio": comunidades_municipio,

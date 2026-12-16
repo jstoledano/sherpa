@@ -362,6 +362,7 @@ L.tileLayer(
 
       const municipioData = {{ municipio_geojson|safe }};
       const seccionesData = {{ secciones_geojson|safe }};
+      const limiteLocalidadData = {{ limite_localidad_geojson|safe }};
 
       const estilosINE = getComputedStyle(document.documentElement);
 
@@ -425,6 +426,27 @@ const capaMunicipio = L.geoJSON(municipioData, {
   interactive: false
 });
 
+const capaLimiteLocalidad = L.geoJSON(limiteLocalidadData, {
+  style: {
+    color: "#f97316",
+    weight: 4,
+    dashArray: "10 6",
+    fillOpacity: 0,
+    opacity: 0.95
+  },
+  onEachFeature: function (feature, layer) {
+    const props = feature.properties;
+    const clave =
+      props.clave ||
+      props.municipio + "." + props.localidad;
+    layer.bindPopup(
+      "Límite de localidad " +
+        clave +
+        (props.nombre ? "<br>" + props.nombre : "")
+    );
+  }
+});
+
       capaSecciones.addTo(map);
       capaMunicipio.addTo(map);
 
@@ -432,6 +454,13 @@ const capaMunicipio = L.geoJSON(municipioData, {
           "Municipio": capaMunicipio,
           "Secciones": capaSecciones
       };
+
+      if (
+        limiteLocalidadData.features &&
+        limiteLocalidadData.features.length
+      ) {
+        overlayMaps["Límite de localidad"] = capaLimiteLocalidad;
+      }
             window.PusinexZoreAre.mount({
         map: map, overlays: overlayMaps,
         endpoint: "{% url 'cartografia:zore_are_api' %}",
